@@ -290,7 +290,7 @@ pA <- ggplot(plot_df,
     plot.subtitle = element_text(hjust = 0.5)
   )
 
-############Are Persistent vOTUs more represented from a certain vOTU family than Transient ones, across the dataset as a whole?
+############ Figure 5B : Are Persistent vOTUs more represented from a certain vOTU family than Transient ones?
 library(dplyr)
 library(tidyr)
 library(purrr)
@@ -308,7 +308,7 @@ persistent_levels <- c(
 
 # --- 1) vOTU-level labels (one row per vOTU; no Pair)
 votu_labels <- pers_df_all %>%
-  group_by(contig_fix) %>%
+  group_by(contig_fix,Pair) %>%
   summarise(
     PersistenceClass = if (any(Subclass %in% persistent_levels)) "Persistent" else "Transient",
     .groups = "drop"
@@ -369,19 +369,19 @@ fam_tests_ci <- fam_counts %>%
   ) %>%
   ungroup() %>%
   mutate(
-    or   = map_dbl(.fisher, ~ unname(.$estimate)),
-    p    = map_dbl(.fisher, ~ .$p.value),
-    conf = map(.fisher, ~ .$conf.int)
+    or   = purrr::map_dbl(.fisher, ~ unname(.$estimate)),
+    p    = purrr::map_dbl(.fisher, ~ .$p.value),
+    conf = purrr::map(.fisher, ~ .$conf.int)
   ) %>%
   mutate(
-    conf.low  = map_dbl(conf, 1),
-    conf.high = map_dbl(conf, 2),
+    conf.low  = purrr::map_dbl(conf, 1),
+    conf.high = purrr::map_dbl(conf, 2),
     p_adj = p.adjust(p, "BH")
   ) %>%
   select(Family, or, conf.low, conf.high, p, p_adj) %>%
   arrange(p)
 
-sig_fam <- fam_tests_ci %>% filter(p < 0.05)
+sig_fam <- fam_tests_ci %>% filter(p_adj < 0.05)
 
 # Make sure fisher_family_persist has OR, CI_low, CI_high, p.value, p_adj
 # Filter to p.value < 0.05 for plotting
@@ -406,7 +406,7 @@ fam <- fam %>%
   filter(!is.infinite(conf.low), !is.infinite(conf.high), conf.low > 0)
 
 # Keep top N by FDR (always keep Microviridae & Anelloviridae)
-topN <- 25
+topN <- 50
 fam_keep <- fam %>%
   arrange(p_adj) %>%
   slice_head(n = topN) %>%
@@ -426,7 +426,7 @@ pB <- ggplot(fam_plot,
   geom_vline(xintercept = 1, linetype = "dashed",color ="red") +
   geom_pointrange() +
   scale_x_log10() +
-  scale_color_manual(values = c(`TRUE` = "red", `FALSE` = "black"),
+  scale_color_manual(values = c(`TRUE` = "black", `FALSE` = "red"),
                      labels = c("FDR < 0.05", "FDR ≥ 0.05"), name = NULL) +
   labs(
     #title = "D | Viral family associations with persistence",
@@ -453,9 +453,9 @@ family_sig_print <- fam %>%
   arrange(p_adj)
 
 family_sig_print
-# write.csv(family_sig_print, "Fig5B_family_significant.csv", row.names = FALSE)
+#write.csv(fam, "Fig5B_family_significant.csv", row.names = FALSE)
 
-######################################################5C and 5D Sharing ASSOCIATION#############################
+######################################################5C and 5D Maternal Sharing ASSOCIATION#############################
 ####################################################################
 ################################################################################################
 #Maternal vOTUs from both Persistent and Transient pool any enrichment for sharing with infants?
@@ -503,10 +503,10 @@ mp_only <- maternal_map %>%
 
 # Join with host genus info
 mp_host <- mp_only %>%
-  left_join(final_recent_UHGV_taxonomy %>%
-              mutate(Host_Genus_final = coalesce(Final_Host_Genus, ICTV_Broad_Host_Domain)),
+  left_join(recent_UHGV_ammended_taxonomy %>%
+              mutate(Host_Family_final = coalesce(Final_Host_Family, ICTV_Broad_Host_Domain)),
             by = "contig_fix") %>%
-  filter(!is.na(Host_Genus_final))
+  filter(!is.na(Host_Family_final))
 
 # Build 2×2 table for each genus: shared vs not-shared (within maternal-persistent)
 # global totals across all genera
@@ -514,7 +514,7 @@ total_shared    <- sum(mp_host$SharedClass == "Shared")
 total_notshared <- sum(mp_host$SharedClass == "Unique")
 
 host_fisher_mp <- mp_host %>%
-  count(Host_Genus_final, SharedClass) %>%
+  count(Host_Family_final, SharedClass) %>%
   tidyr::pivot_wider(names_from = SharedClass, values_from = n, values_fill = 0) %>%
   rename(Shared = Shared, NotShared = Unique) %>%
   rowwise() %>%
@@ -537,7 +537,7 @@ host_fisher_mp <- mp_host %>%
 host_fisher_mp %>% filter(p_adj < 0.05)
 ############################
 # Map contigs to viral family
-votu_family <- final_recent_UHGV_taxonomy %>%
+votu_family <- recent_UHGV_ammended_taxonomy %>%
   transmute(contig_fix = gsub("\\.", "_", contig_fix),
             Family_Cluster_id = Family_Cluster_id) %>%
   filter(!is.na(Family_Cluster_id))
@@ -581,18 +581,18 @@ family_fisher_mp %>% filter(p_adj < 0.05)
 
 ####################################################################
 ################################################################################################
-#Maternal Transient Sharing any enrichment?
+#Maternal Transient Sharing any enrichment?#final_recent_UHGV_taxonomy
 ################################################################################################
 # 1) Subset maternal–transient and attach host genus
 mt_only <- maternal_map %>% filter(MaternalPersistence == "MotherTransient")
 
 mt_host <- mt_only %>%
   left_join(
-    final_recent_UHGV_taxonomy %>%
-      mutate(Host_Genus_final = coalesce (Final_Host_Genus, ICTV_Broad_Host_Domain)),
+    recent_UHGV_ammended_taxonomy %>% #USe final_recent_UHGV_taxonomy untouched file
+      mutate(Host_Family_final = coalesce (Final_Host_Family, ICTV_Broad_Host_Domain)),
     by = "contig_fix"
   ) %>%
-  filter(!is.na(Host_Genus_final))
+  filter(!is.na(Host_Family_final))
 
 # 2) Global totals (within maternal–transient)
 total_shared_mt    <- sum(mt_host$SharedClass == "Shared", na.rm = TRUE)
@@ -600,7 +600,7 @@ total_notshared_mt <- sum(mt_host$SharedClass == "Unique", na.rm = TRUE)
 
 # 3) Per-genus Fisher: Shared vs NotShared for that genus vs all other genera
 host_fisher_mt <- mt_host %>%
-  count(Host_Genus_final, SharedClass) %>%
+  count(Host_Family_final, SharedClass) %>%
   pivot_wider(names_from = SharedClass, values_from = n, values_fill = 0) %>%
   rename(Shared = Shared, NotShared = Unique) %>%
   rowwise() %>%
@@ -628,7 +628,7 @@ print(host_fisher_mt %>% filter(p_adj   < 0.05), n=50)
 
 ######
 # 1) Map contigs to viral family/cluster (adjust column names if needed)
-votu_family <- final_recent_UHGV_taxonomy %>%
+votu_family <- recent_UHGV_ammended_taxonomy %>%
   transmute(contig_fix = gsub("\\.", "_", contig_fix),
             Family_Cluster_id = Family_Cluster_id) %>%
   filter(!is.na(Family_Cluster_id))
@@ -688,7 +688,7 @@ prep_forest <- function(df_mp, df_mt, term_col, label) {
 }
 
 # ---- Build data for Panel C (hosts) & Panel D (families) ----
-host_sig <- prep_forest(host_fisher_mp, host_fisher_mt, "Host_Genus_final", "Host")
+host_sig <- prep_forest(host_fisher_mp, host_fisher_mt, "Host_Family_final", "Host")
 fam_sig  <- prep_forest(family_fisher_mp, family_fisher_mt, "Family_Cluster_id", "Family")
 
 # ---- Cap extreme values (to keep panels readable) ----
@@ -743,7 +743,7 @@ pC_hosts <- ggplot(host_plot_df,
                      labels = c("Exact", paste0("Capped at ", cap_val)),
                      name = "CI status") +
   labs(
-    #title = "C  | Host genera enriched among maternal vOTUs shared with infants",
+    #title = "C  | Host Families enriched among maternal vOTUs shared with infants",
     x = "Not shared <---- (odds ratio, log scale) ---->Shared",
     y = "Host genus"
   ) +
@@ -784,9 +784,303 @@ pD_families <- ggplot(fam_plot_df,
     labels = c("Exact/within scale", "Capped or zero-cell"),
     name = "CI/OR status"
   )
+#write.csv(fam_plot_df,"5C.csv",row.names = FALSE) Supplementary table 7
+#write.csv(host_plot_df,"5D.csv") Supplementary table 7
+
+##########################################Supplementary table 6###############################
+# =========================
+# Viral Family summary (Raw data_MaternalSharing_Whole_data)
+# =========================
+
+fam_summary_mp <- mp_family %>%
+  group_by(Family_Cluster_id) %>%
+  summarise(
+    Pool = "Maternal Persistent",
+    
+    Total_vOTUs = n(),
+    Shared_vOTUs = sum(SharedClass == "Shared"),
+    NotShared_vOTUs = sum(SharedClass == "Unique"),
+    PercentShared = (Shared_vOTUs / Total_vOTUs) * 100,
+    
+    n_mother_pairs = n_distinct(Pair),
+    n_shared_pairs = n_distinct(Pair[SharedClass == "Shared"]),
+    
+    .groups = "drop"
+  )
+
+fam_summary_mt <- mt_family %>%
+  group_by(Family_Cluster_id) %>%
+  summarise(
+    Pool = "Maternal Transient",
+    
+    Total_vOTUs = n(),
+    Shared_vOTUs = sum(SharedClass == "Shared"),
+    NotShared_vOTUs = sum(SharedClass == "Unique"),
+    PercentShared = (Shared_vOTUs / Total_vOTUs) * 100,
+    
+    n_mother_pairs = n_distinct(Pair),
+    n_shared_pairs = n_distinct(Pair[SharedClass == "Shared"]),
+    
+    .groups = "drop"
+  )
+
+family_summary_final <- bind_rows(fam_summary_mp, fam_summary_mt) %>%
+  arrange(Family_Cluster_id, Pool)
+
+write.csv(family_summary_final,
+          "5D_Supplementary_Family_Sharing_Table1.csv",
+          row.names = FALSE)
+
+# =========================
+# Host Family summary table (final)
+# =========================
+
+# Maternal Persistent
+host_summary_mp <- mp_host %>%
+  group_by(Final_Host_Family) %>%
+  summarise(
+    Pool = "Maternal Persistent",
+    
+    Total_vOTUs = n(),
+    Shared_vOTUs = sum(SharedClass == "Shared"),
+    NotShared_vOTUs = sum(SharedClass == "Unique"),
+    PercentShared = round((Shared_vOTUs / Total_vOTUs) * 100, 2),
+    
+    n_mother_pairs = n_distinct(Pair),
+    n_shared_pairs = n_distinct(Pair[SharedClass == "Shared"]),
+    
+    .groups = "drop"
+  )
+
+# Maternal Transient
+host_summary_mt <- mt_host %>%
+  group_by(Final_Host_Family) %>%
+  summarise(
+    Pool = "Maternal Transient",
+    
+    Total_vOTUs = n(),
+    Shared_vOTUs = sum(SharedClass == "Shared"),
+    NotShared_vOTUs = sum(SharedClass == "Unique"),
+    PercentShared = round((Shared_vOTUs / Total_vOTUs) * 100, 2),
+    
+    n_mother_pairs = n_distinct(Pair),
+    n_shared_pairs = n_distinct(Pair[SharedClass == "Shared"]),
+    
+    .groups = "drop"
+  )
+
+# Combine
+host_summary_final <- bind_rows(host_summary_mp, host_summary_mt) %>%
+  arrange(Final_Host_Family, Pool)
+
+# Write CSV
+write.csv(host_summary_final,
+          "5C_Supplementary_Host_Sharing_Table.csv",
+          row.names = FALSE)
 
 
+############################SUPPLEMENTARY 11#################################################
+##########Are there any enrichment of  hosts of Persistent vOTUs than Transient ones, across the dataset as a whole?
+library(dplyr)
+library(tidyr)
+library(purrr)
+library(ggplot2)
+library(stringr)
+library(forcats)
 
+# ---------------------------------------------------
+# STEP 1: Make sure persistence is available per Pair×vOTU
+# ---------------------------------------------------
+# If PersistenceClass already exists in pers_df_all, keep this simpler block:
+pers_table <- pers_df_all %>%
+  mutate(
+    PersistenceClass = case_when(
+      Subclass %in% c(
+        "Persistent in Both",
+        "Persistent in Baby, detected in Mother",
+        "Persistent in Mother, detected in Baby",
+        "unique-persistent in Baby",
+        "unique-persistent in Mother"
+      ) ~ "Persistent",
+      TRUE ~ "Transient"
+    )
+  ) %>%
+  distinct(Pair, contig_fix, PersistenceClass)
+
+# ---------------------------------------------------
+# STEP 2: Attach final host family
+# ---------------------------------------------------
+hostfam_table <- recent_UHGV_ammended_taxonomy %>%
+  select(contig_fix, Final_Host_Family, Host_Source) %>%
+  distinct()
+
+pers_hostfam <- pers_table %>%
+  left_join(hostfam_table, by = "contig_fix") %>%
+  filter(!is.na(Final_Host_Family))
+
+# ---------------------------------------------------
+# STEP 3: Count Persistent vs Transient per host family
+# ---------------------------------------------------
+hostfam_counts <- pers_hostfam %>%
+  count(Final_Host_Family, PersistenceClass) %>%
+  pivot_wider(
+    names_from = PersistenceClass,
+    values_from = n,
+    values_fill = list(n = 0)
+  )
+
+# total counts across all host families
+total_persistent <- sum(hostfam_counts$Persistent, na.rm = TRUE)
+total_transient  <- sum(hostfam_counts$Transient, na.rm = TRUE)
+
+# ---------------------------------------------------
+# STEP 4: Fisher’s exact test for each host family
+# ---------------------------------------------------
+hostfam_fisher <- hostfam_counts %>%
+  rowwise() %>%
+  mutate(
+    ft = list(
+      fisher.test(
+        matrix(
+          c(
+            Persistent,
+            Transient,
+            total_persistent - Persistent,
+            total_transient  - Transient
+          ),
+          nrow = 2,
+          byrow = TRUE
+        )
+      )
+    ),
+    OR      = unname(ft$estimate),
+    CI_low  = unname(ft$conf.int[1]),
+    CI_high = unname(ft$conf.int[2]),
+    p_value = ft$p.value
+  ) %>%
+  ungroup() %>%
+  mutate(
+    p_adj = p.adjust(p_value, method = "BH")
+  ) %>%
+  arrange(p_adj)
+
+hostfam_fisher
+
+# FDR-significant only
+hostfam_fisher_sig <- hostfam_fisher %>%
+  filter(p_adj < 0.05)
+
+print(hostfam_fisher_sig, n = 100)
+
+# ---------------------------------------------------
+# STEP 5: Prepare for plotting
+# ---------------------------------------------------
+plot_df <- hostfam_fisher %>%
+  filter(p_adj < 0.05) %>%
+  mutate(
+    direction = case_when(
+      is.infinite(OR) ~ "Persistent-enriched",
+      OR > 1          ~ "Persistent-enriched",
+      OR < 1          ~ "Transient-enriched",
+      TRUE            ~ "Neutral"
+    )
+  )
+
+# cap extreme values for plotting
+cap_hi  <- 100
+cap_lo  <- 0.01
+
+plot_df <- plot_df %>%
+  mutate(
+    OR_plot = case_when(
+      is.infinite(OR) ~ cap_hi,
+      OR == 0         ~ cap_lo,
+      TRUE            ~ OR
+    ),
+    CI_low_plot = case_when(
+      is.infinite(CI_low) | CI_low <= 0 ~ cap_lo,
+      TRUE                              ~ CI_low
+    ),
+    CI_high_plot = case_when(
+      is.infinite(CI_high) ~ cap_hi,
+      TRUE                 ~ pmin(CI_high, cap_hi)
+    ),
+    capped = case_when(
+      is.infinite(OR) | OR == 0 | is.infinite(CI_high) | CI_low <= 0 ~ TRUE,
+      TRUE ~ FALSE
+    )
+  )
+
+# order by OR
+plot_df <- plot_df %>%
+  mutate(
+    Final_Host_Family = fct_reorder(Final_Host_Family, OR_plot)
+  )
+
+# ---------------------------------------------------
+# STEP 6: Forest plot
+# ---------------------------------------------------
+p_hostfam <- ggplot(
+  plot_df,
+  aes(
+    x = OR_plot,
+    y = Final_Host_Family,
+    xmin = CI_low_plot,
+    xmax = CI_high_plot,
+    color = direction,
+    shape = capped
+  )
+) +
+  geom_vline(xintercept = 1, linetype = "dashed") +
+  geom_pointrange(size = 0.5) +
+  scale_x_log10(
+    limits = c(cap_lo, cap_hi),
+    breaks = c(0.01, 0.1, 1, 10, 100)
+  ) +
+  scale_color_manual(
+    values = c(
+      "Persistent-enriched" = "black",
+      "Transient-enriched"  = "black",
+      "Neutral"             = "grey80"
+    )
+  ) +
+  scale_shape_manual(
+    values = c(`TRUE` = 17, `FALSE` = 16),
+    labels = c(`FALSE` = "Exact", `TRUE` = "Capped/zero-cell"),
+    name = "OR/CI status"
+  ) +
+  labs(
+    title = "Host-family enrichment in Persistent vs Transient vOTUs",
+    subtitle = "Fisher’s exact test with BH-FDR correction (FDR < 0.05 shown)",
+    x = "Odds ratio (Transient<------OR log scale -------> Persistent)",
+    y = "Host family",
+    color = "Direction"
+  ) +
+  theme_minimal(base_size = 12) +
+  theme(
+    plot.title = element_text(face = "bold", hjust = 0.5),
+    panel.grid.minor = element_blank(),
+    legend.position = "top"
+  )
+
+p_hostfam
+
+p_hostfam +
+  geom_text(
+    aes(label = paste0("FDR=", signif(p_adj, 2))),
+    hjust = -0.1,
+    size = 3,
+    color = "black"
+  )
+
+write.csv(hostfam_fisher, "hostfamily_fisher_persistence.csv", row.names = FALSE)
+
+#ggsave(
+# "hostfamily_fisher_forestplot.pdf",
+#p_hostfam,
+# width = 8,
+# height = 10
+#)
 #############################################################################STATS########################################################
 #########################################
 #Does the overall microdiversity (π) change between baby and mother
@@ -919,3 +1213,434 @@ ggplot(votu_proportion_summary, aes(x = HostType, y = prop_selected, fill = Host
 
 # Step 6: Stats – Wilcoxon test
 wilcox.test(prop_selected ~ HostType, data = votu_proportion_summary)#W = 92.5, p-value = 0.4186
+#####################Supplementary Figure 12############################################################################
+##########Anelloviridae_dynamics#######################
+library(dplyr)
+library(ggplot2)
+
+# Ensure month order
+#month_order <- c("W3", "M4", "M8", "M12", "M16", "M20", "M24")
+month_order <- c("T1","T2","T3","B","W1","W3","M4")
+# Step 1: Subset to Anelloviridae vOTUs
+anello_data <- bubble_data %>%
+  filter(Abundance > 0) %>%
+  left_join(recent_UHGV_ammended_taxonomy[, c("genome_id", "Family_Cluster_id")], by = c("OTU" = "genome_id")) %>%
+  filter(Family_Cluster_id == "Anelloviridae", Type == "Baby") %>%
+  select(Pair, Months,OTU,Type) %>%
+  distinct()
+
+# Step 2: For each baby, track first appearance of each OTU
+anello_first <- anello_data %>%
+  group_by(Pair, OTU) %>%
+  summarise(first_month = Months[which.min(match(Months, month_order))], .groups = "drop")
+
+# Step 3: Count cumulative OTUs over months
+anello_cumulative <- anello_first %>%
+  group_by(Pair, first_month) %>%
+  summarise(new_OTUs = n(), .groups = "drop") %>%
+  mutate(first_month = factor(first_month, levels = month_order)) %>%
+  arrange(Pair, first_month) %>%
+  group_by(Pair) %>%
+  mutate(cumulative_OTUs = cumsum(new_OTUs)) %>%
+  ungroup()
+
+# Step 4: Plot cumulative accumulation curves
+ggplot(anello_cumulative, aes(x = first_month, y = cumulative_OTUs, group = Pair, color = Pair)) +
+  geom_line(size = 1) +
+  geom_point(size = 2) +
+  scale_x_discrete(limits = month_order, drop = FALSE) +
+  labs(
+    title = "Cumulative Accumulation of Anelloviridae vOTUs in Infants",
+    x = "Month",
+    y = "Cumulative Anelloviridae vOTUs"
+  ) +
+  theme_minimal(base_size = 14) +
+  theme(
+    axis.text.x = element_text(angle = 45, hjust = 1),
+    legend.position = "right"
+  )
+##########Anello heatmap
+library(dplyr)
+library(tidyr)
+library(ggplot2)
+library(stringr)
+
+# -----------------------------
+# 0) Month order (set yours here)
+# -----------------------------
+month_order <- c("W3","M4","M8","M12","M16","M20","M24")
+
+# -----------------------------
+# 1) Baby + Anelloviridae: presence table (Pair, OTU, Months)
+#    Assumes:
+#      - bubble_data: OTU, Months, Pair, Type, Abundance
+#      - tax_data: vOTU, Family_Cluster_id
+# -----------------------------
+anello_baby <- bubble_data %>%
+  filter(Abundance > 0, Type == "Baby") %>%
+  left_join(tax_data %>% select(genome_id, Family_Cluster_id),
+            by = c("OTU" = "genome_id")) %>%
+  filter(Family_Cluster_id == "Anelloviridae",
+         !is.na(OTU), !is.na(Pair), !is.na(Months)) %>%
+  mutate(Months = factor(trimws(Months), levels = month_order)) %>%
+  select(Pair, OTU, Months) %>%
+  distinct()
+
+# Presence flag per (Pair, OTU, Months)
+pres_df <- anello_baby %>%
+  mutate(present = 1L) %>%
+  distinct(Pair, OTU, Months, present)
+
+# -----------------------------
+# 2) Complete grid of Pair × OTU × Month
+# -----------------------------
+grid_df <- pres_df %>%
+  distinct(Pair, OTU) %>%
+  tidyr::expand(Pair, OTU, Month = month_order)
+
+# -----------------------------
+# 3) First detection index per (Pair, OTU)
+# -----------------------------
+first_hits <- pres_df %>%
+  mutate(month_idx = as.numeric(Months)) %>%
+  group_by(Pair, OTU) %>%
+  summarise(first_idx = min(month_idx), .groups = "drop")   # first observed month index
+
+# -----------------------------
+# 4) Build heatmap DF with Value: 0=absent, 1=first, 2=sustained
+# -----------------------------
+heatmap_df <- grid_df %>%
+  left_join(pres_df %>% rename(Month = Months), by = c("Pair","OTU","Month")) %>%
+  left_join(first_hits, by = c("Pair","OTU")) %>%
+  mutate(
+    present   = ifelse(is.na(present), 0L, present),
+    month_idx = match(Month, month_order),
+    Value = dplyr::case_when(
+      present == 1L & !is.na(first_idx) & month_idx == first_idx ~ 1L, # first
+      present == 1L & !is.na(first_idx) & month_idx  > first_idx ~ 2L, # sustained
+      TRUE ~ 0L
+    ),
+    Month = factor(Month, levels = month_order)
+  )
+
+# -----------------------------
+# 5) Order OTUs within each Pair by first_idx (NA -> Inf goes last)
+# -----------------------------
+heatmap_df <- heatmap_df %>%
+  group_by(Pair) %>%
+  mutate(
+    .ord_first = ifelse(is.na(first_idx), Inf, first_idx),
+    # tie-breaker: earliest month seen at all in this Pair (stabilises ordering)
+    .ord_tie   = ifelse(any(present == 1L),
+                        min(month_idx[present == 1L]),
+                        Inf),
+    OTU = factor(OTU, levels = unique(OTU[order(.ord_first, .ord_tie, month_idx, na.last = TRUE)]))
+  ) %>%
+  ungroup() %>%
+  select(-.ord_first, -.ord_tie)
+
+# (Optional) quick sanity check
+print(unique(heatmap_df$Value))  # expect c(0,1,2) in some order
+
+library(dplyr)
+library(ggplot2)
+
+# 1) Keep only OTUs that appear at least once within each Pair
+relevant <- heatmap_df %>%
+  group_by(Pair, OTU) %>%
+  summarise(any_present = any(Value > 0), .groups = "drop") %>%
+  filter(any_present)
+
+heatmap_relevant <- heatmap_df %>%
+  semi_join(relevant, by = c("Pair","OTU"))
+
+# 2) Compute first_idx per Pair–OTU (for ordering). If no 'first' tile, push to bottom.
+first_hits <- heatmap_relevant %>%
+  group_by(Pair, OTU) %>%
+  summarise(first_idx = ifelse(any(Value == 1L),
+                               min(month_idx[Value == 1L]),
+                               Inf),
+            .groups = "drop")
+
+heatmap_relevant <- heatmap_relevant %>%
+  left_join(first_hits, by = c("Pair","OTU","first_idx")) %>%
+  group_by(Pair) %>%
+  mutate(
+    OTU = factor(
+      OTU,
+      levels = unique(OTU[order(first_idx, month_idx, na.last = TRUE)])
+    )
+  ) %>%
+  ungroup()
+
+# 3) Plot — each Pair gets only its relevant OTUs (no all-zero rows)
+ggplot(heatmap_relevant, aes(x = Month, y = OTU, fill = factor(Value))) +
+  geom_tile(color = "grey85", width = 0.95, height = 0.95) +
+  scale_fill_manual(
+    values = c(`0`="white", `1`="black", `2`="grey60"),
+    labels = c("Absent","First","Sustained"),
+    name = NULL
+  ) +
+  facet_wrap(~ Pair, ncol = 4, scales = "free_y") +
+  scale_x_discrete(drop = FALSE) +
+  labs(
+    title = "Anelloviridae vOTUs per Infant: First Detection (black) and Sustained Presence (grey)",
+    x = "Month", y = "vOTU"
+  ) +
+  theme_minimal(base_size = 12) +
+  theme(
+    panel.grid = element_blank(),
+    axis.text.x = element_text(angle = 45, hjust = 1),
+    legend.position = "top",
+    strip.text = element_text(face = "bold")
+  )
+
+
+#################vOTU_Lifestylecode-- Supplementary Figure 13############################################################
+#########
+lifestyle_by_sample <- bubble_data %>%
+  filter(Abundance > 0) %>%
+  left_join(
+    recent_UHGV_ammended_taxonomy[, c("contig_fix", "ViralLifestyle","Family_Cluster_id")], 
+    by = c("OTU"="contig_fix")
+  ) %>%
+  left_join(
+    samples_df[, c("sample_id","Pair", "Months", "Type")],
+    by = c("Pair", "Months", "Type")
+  ) %>%
+  filter(!is.na(ViralLifestyle))
+
+# Step 2: Summarize per Month, Type (Baby/Mother), and Lifestyle
+lifestyle_summary <- lifestyle_by_sample %>%
+  group_by(sample_id,Months, Type, ViralLifestyle) %>%
+  summarise_at(vars(OTU), ~n_distinct(.)) %>%
+  rename_at(vars(OTU), ~"Count") %>%
+  ungroup()
+
+library(ggplot2)
+library(dplyr)
+
+
+# Order months if not already
+month_order <- c("T1", "T2", "T3", "B", "W1", "W3", 
+                 "M4", "M8", "M12", "M16", "M20", "M24")
+lifestyle_summary$Months <- factor(lifestyle_summary$Months, levels = month_order)
+
+abund <- bubble_data %>%
+  filter(Abundance > 0) %>%
+  left_join(votu_lifestyle_clean[, c("contig_fix", "ViralLifestyle", "Family_Cluster_id")], by = c("OTU"="contig_fix")) %>%
+  filter(
+    !is.na(ViralLifestyle),
+    GN_Realm == "Duplodnaviria" | 
+      Family_Cluster_id %in% c("Inoviridae", "Microviridae")
+  ) %>%
+  left_join(samples_df[, c("Pair", "Months", "Type", "sample_id")], 
+            by = c("Pair", "Months", "Type")) %>%
+  mutate(
+    SampleID = paste0(Pair, ifelse(Type == "Baby", "B", ""), "_", Months)
+  )
+
+abund_summary <- abund %>%
+  group_by(SampleID, Months, Type, ViralLifestyle) %>%
+  summarise_at(vars(Abundance), sum) %>%
+  rename_at(vars(Abundance), ~ "TotalAbundance") %>%#Abundance of virulent/temerate/unsure
+  ungroup()
+
+# Total per sample
+sample_totals <- abund_summary %>%
+  group_by(SampleID) %>%
+  summarise_at(vars(TotalAbundance), sum) %>%
+  rename_at(vars(TotalAbundance), ~ "SampleTotal") # Total abundance in each sample
+
+# Relative abundance per lifestyle
+abund_normalized <- abund_summary %>%
+  left_join(sample_totals, by = "SampleID") %>%
+  mutate(RelativeAbundance = TotalAbundance / SampleTotal) # Category abundance /total abundance
+
+abund_normalized$Months <- factor(abund_normalized$Months, levels = month_order)
+abund_normalized$Type = factor(abund_normalized$Type, levels = c("Mother", "Baby"))
+
+library(ggplot2)
+ggplot(abund_normalized, aes(x = Months, y = RelativeAbundance, fill = ViralLifestyle)) +
+  geom_boxplot(outlier.shape = NA, position = position_dodge(width = 0.8)) +
+  geom_jitter(aes(color = ViralLifestyle), size = 1, alpha = 0.5, position = position_dodge(width = 0.8)) +
+  facet_wrap(~Type, nrow = 1, scales = "free") +
+  scale_fill_brewer(palette = "Set2") +
+  scale_color_brewer(palette = "Set2") +
+  theme_minimal(base_size = 14) +
+  labs(
+    title = "Relative Abundance of vOTU Lifestyles (Duplodnaviria, Microviridae, Inoviridae)",
+    x = "Month",
+    y = "Relative Abundance",
+    fill = "Lifestyle",
+    color = "Lifestyle"
+  ) +
+  theme(axis.text.x = element_text(angle = 45, hjust = 1))
+
+####################
+
+library(dplyr)
+
+# Filter only Temperate and Virulent
+temp_vir <- abund_normalized %>%
+  filter(ViralLifestyle %in% c("Temperate", "Virulent","Unsure"))
+
+# Wilcoxon test: compare Baby vs Mother for each lifestyle
+temp_vir_stats <- temp_vir %>%
+  group_by(ViralLifestyle) %>%
+  summarise_at(
+    vars(RelativeAbundance),
+    list(
+      p_value = ~ wilcox.test(. ~ Type)$p.value #wilcox.test(RelativeAbundance ~ Type)
+    )
+  ) %>%
+  rename_at(vars(p_value), ~ "p_value") %>%
+  mutate(adj_p = p.adjust(p_value, method = "fdr"))
+
+# View the results
+print(temp_vir_stats)
+#1 Temperate      0.00217    0.00325  
+#2 Unsure         0.00000693 0.0000208
+#3 Virulent       0.778      0.778  
+ggplot(
+  abund_normalized %>% filter(ViralLifestyle %in% c("Virulent")),
+  aes(x = Type, y = RelativeAbundance, fill = Type)
+) +
+  geom_boxplot(outlier.shape = "circle") +
+  geom_jitter(width = 0.2, alpha = 0.5) +
+  labs(title = "Relative Abundance of Virulent Duplodnaviria,Microviridae,Inoviridae",
+       y = "Relative Abundance", x = "") +
+  theme_minimal()+
+  scale_fill_manual(values = c("Baby" = "red1", "Mother" = "cyan4")) 
+
+ggplot(
+  abund_normalized %>% filter(ViralLifestyle %in% c("Temperate")),
+  aes(x = Type, y = RelativeAbundance, fill = Type)
+) +
+  geom_boxplot(outlier.shape = NA) +
+  geom_jitter(width = 0.2, alpha = 0.5) +
+  labs(title = "Relative Abundance of temperate Duplodnaviria,Microviridae,Inoviridae",
+       y = "Relative Abundance", x = "") +
+  theme_minimal()+
+  scale_fill_manual(values = c("Baby" = "red1", "Mother" = "cyan4")) 
+
+ggplot(
+  abund_normalized %>% filter(ViralLifestyle %in% c("Unsure")),
+  aes(x = Type, y = RelativeAbundance, fill = Type)
+) +
+  geom_boxplot(outlier.shape = NA) +
+  geom_jitter(width = 0.2, alpha = 0.5) +
+  labs(title = "Relative Abundance of unsure Duplodnaviria,Microviridae,Inoviridae",
+       y = "Relative Abundance", x = "") +
+  theme_minimal()+
+  scale_fill_manual(values = c("Baby" = "red1", "Mother" = "cyan4"))
+
+###########################
+##############LMM for this longitudianal data- Viral Life Style ###########
+
+library(dplyr)
+library(stringr)
+
+abund_normalized <- abund_normalized %>%
+  mutate(Pair = str_extract(SampleID, "^E[0-9]+"))
+table(abund_normalized$Pair)
+library(lme4)
+library(lmerTest)
+model_virulent <- lmer(RelativeAbundance ~ Type + (1 | Pair),
+                       data = abund_normalized %>% 
+                         filter(ViralLifestyle == "Virulent"))
+model_temperate <- lmer(RelativeAbundance ~ Type + (1 | Pair),
+                        data = abund_normalized %>% 
+                          filter(ViralLifestyle == "Temperate"))
+model_unsure <- lmer(RelativeAbundance ~ Type + (1 | Pair),
+                     data = abund_normalized %>% 
+                       filter(ViralLifestyle == "Unsure"))
+summary(model_virulent)
+summary(model_temperate)
+summary(model_unsure)
+
+###############Viral_Lifesyle- Persistence Vs Transience--Supplementary Figure 14#####################
+# Collapse subclasses to two classes and deduplicate at vOTU level
+pers_two <- pers_df_all %>%
+  mutate(PersistenceClass = if_else(grepl("Persistent", Subclass),
+                                    "Persistent", "Transient")) %>%
+  distinct(Pair, contig_fix,PersistenceClass)
+
+votu_lifestyle_unique <- votu_lifestyle_clean %>%
+  distinct(contig_fix, ViralLifestyle)
+
+# Join lifestyle ↔ persistence (keep only vOTUs that have a lifestyle)
+votu_full <- pers_two %>%
+  left_join(recent_UHGV_ammended_taxonomy, by = "contig_fix") %>%
+  filter(!is.na(ViralLifestyle))
+
+# Count vOTUs by Persistence × Lifestyle
+lifestyle_summary <- votu_full %>%
+  group_by(PersistenceClass,ViralLifestyle) %>%
+  summarise(n_vOTUs = n(), .groups = "drop") %>%
+  group_by(PersistenceClass) %>%
+  mutate(
+    Total = sum(n_vOTUs),
+    Percent = n_vOTUs / Total
+  ) %>%
+  ungroup()
+
+print(lifestyle_summary)
+
+ggplot(lifestyle_summary,
+       aes(x = PersistenceClass, y = Percent, fill = ViralLifestyle)) +
+  geom_col(width = 0.6, position = "fill") +
+  scale_y_continuous(labels = scales::percent) +
+  scale_fill_manual(values = c("Temperate"="#1b9e77",
+                               "Virulent"="#d95f02",
+                               "Unsure"="grey70")) +
+  labs(
+    title = "vOTU Lifestyle Composition by Persistence Class",
+    x = NULL, y = "Proportion of vOTUs", fill = "Lifestyle"
+  ) +
+  theme_minimal(base_size = 13) +
+  theme(plot.title = element_text(hjust = 0.5, face = "bold"),
+        legend.position = "top")
+
+
+# Per-pair lifestyle proportions + Wilcoxon example (Virulent shown)
+pair_props <- votu_full %>%
+  group_by(Pair, PersistenceClass, ViralLifestyle) %>%
+  summarise(n=n(), .groups="drop_last") %>%
+  mutate(prop=n/sum(n)) %>% ungroup()
+
+ggplot(filter(pair_props, ViralLifestyle=="Virulent"),
+       aes(PersistenceClass, prop, fill=PersistenceClass)) +
+  geom_boxplot(outlier.shape=NA, width=.55) +
+  geom_jitter(width=.1, alpha=.6, size=2) +
+  scale_y_continuous(labels=scales::percent) +
+  theme_minimal(base_size=13) + theme(legend.position="none")+
+  labs(
+    title = "Virulent vOTUs proportion between Persistent and transient Subclasses",
+    x = NULL, y = "Proportion of lytic vOTUs", fill = "Lifestyle"
+  )
+
+wilcox.test(prop ~ PersistenceClass,
+            data = filter(pair_props, ViralLifestyle=="Virulent"))#W = 117, p-value = 0.1007
+
+ggplot(filter(pair_props, ViralLifestyle=="Temperate"),
+       aes(PersistenceClass, prop, fill=PersistenceClass)) +
+  geom_boxplot(outlier.shape=NA, width=.55) +
+  geom_jitter(width=.1, alpha=.6, size=2) +
+  scale_y_continuous(labels=scales::percent) +
+  theme_minimal(base_size=13) + theme(legend.position="none")+
+  labs(
+    title = "Temperate vOTUs proportion between Persistent and transient Subclasses",
+    x = NULL, y = "Proportion of lysogenic vOTUs", fill = "Lifestyle"
+  )
+
+wilcox.test(prop ~ PersistenceClass,
+            data = filter(pair_props, ViralLifestyle=="Temperate"))#W = 50, p-value = 0.08114
+
+
+
+#The lifestyle of vOTU did not explain persistence as I see both lytic and lysogenic vOTUs equally enriched. 
+
+
+
+
