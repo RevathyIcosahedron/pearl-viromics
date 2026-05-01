@@ -18,13 +18,7 @@ snp_summary_fixed <- tibble(
   Category = c("With SNPs", "Without SNPs", "Total"),
   n_contigs = c(length(contigs_with_snps), length(contigs_without_snps), length(all_contigs))
 )
-print(snp_summary_fixed)
-# A tibble: 3 × 2
-#Category     n_contigs
-#<chr>            <int>
-#  1 With SNPs        2728
-#2 Without SNPs       801
-#3 Total             3529# 2 missing_contigs, which is not in Metapop_data "E002_27789" "E003_30561"
+
 ###################################################################################Fig 5A###############
 #NOW LETS CHECK HOW THE SELECTION PRESSURE CHANGES ACROSS DIFFERENT VOTU PERSISTENCE SUBCLASSES!
 # Building the persistence subclass table with microdiversity table: Remember the microdiversity cutoff_and the persistence_cutoff are two different things(RPKM and coverage based)! 
@@ -73,11 +67,6 @@ pers_with_months <- pers_df_all %>% #Check Fig4.R
 ########################
 #Testcase
 ########################
-pers_with_months %>% 
-  filter(OTU == "E002B_10558",
-         Pair == "E003") %>% 
-  select(Pair, OTU, Class, Subclass,
-         BabyMonths, MotherMonths)
 PB <- pers_with_months[pers_with_months$Subclass == "Persistent in Both",]
 unique(PB$OTU)#100 which is correct!
 #########################################################################################
@@ -111,7 +100,7 @@ is_pos_select <- function(x){
 }
 
 ## C.  which pairs we keep- exclude 13 and 28 as one baby sample cant define persistence
-keep_pairs <- setdiff(unique(pers_long$Pair), c("E013", "E028"))
+keep_pairs <- setdiff(unique(pers_long$Pair), c("G", "M"))
 
 ## D.  which subclasses belong to both mother and baby, this needs to added in list of both of them
 both_hosts <- c("Persistent in Both",
@@ -160,7 +149,7 @@ pers_map_final <- bind_rows(
   pers_both_baby,
   pers_both_mother
 )
-#Test tail(pers_map_final[pers_map_final$Pair == "E027" & pers_map_final$contig_fix == "E015_phage_comp_1618_cycle_1_fasta_1" ,])
+#Test tail(pers_map_final[pers_map_final$Pair == "" & pers_map_final$contig_fix == "E015_phage_comp_1618_cycle_1_fasta_1" ,])
 #######################################################################
 ##  ─  LEFT-JOIN microdiversity and persistence data ##
 #######################################################################

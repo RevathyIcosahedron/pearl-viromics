@@ -75,7 +75,7 @@ process_pair <- function(pair_id, bubble_data) {
 }
 all_pairs <- unique(bubble_data$Pair)
 # Remove pairs where only one baby sample was available, so persistence definition is not possible.
-pers_df_all <- purrr::map_dfr(setdiff(unique(bubble_data$Pair), c("E013", "E028")), 
+pers_df_all <- purrr::map_dfr(setdiff(unique(bubble_data$Pair), c("G", "M")), 
                               ~process_pair(.x, bubble_data))
 ###############Figure 4-B ############################
 library(ggplot2)
@@ -196,7 +196,7 @@ test_df <- pers_df_all %>%
     Host = ifelse(grepl("Baby", Interpretation), "Baby", "Mother"),
     Persistence = ifelse(grepl("Persistent", Interpretation), "Persistent", "Transient")
   ) %>%
-  filter(!(Pair %in% c("E026", "E015") & Host == "Baby")) %>%  # Exclude only Baby from E026 and E015
+  filter(!(Pair %in% c("K", "I") & Host == "Baby")) %>%  # Exclude only Baby from K and I
   distinct(Pair, OTU, Host, Persistence) %>%
   group_by(Pair, Host, Persistence) %>%
   summarise_at(vars(OTU), funs(vOTU_count = n())) %>%
@@ -228,7 +228,7 @@ library(ggplot2)
 #----- 1. summary stats -------------------------------------------------
 baby_stats <- test_df %>%                       # start from the long table
   filter(Host == "Baby") %>%                    # only infant samples
-  filter(!(Pair %in% c("E026", "E015"))) %>%    # drop two Baby pairs
+  filter(!(Pair %in% c("K", "I"))) %>%    # drop two Baby pairs
   group_by(Persistence) %>%                     # Persistent / Transient
   summarise_at(vars(vOTU_count),                # <<<   summarise_at!
                list(median = ~median(., na.rm = TRUE),
@@ -298,7 +298,7 @@ persistent_vOTUs_host <- persistent_vOTUs_host %>%
   left_join(collapsed_families, by = "Family_Cluster_id") %>%
   mutate(
     ClusterID = Family_Cluster_id,
-    Pair = gsub("^E0", "", Pair),
+    #Pair = gsub("^E0", "", Pair),
     Months = factor(Months, levels = c("T1", "T2", "T3", "B", "W1", "W3", 
                                        "M4", "M8", "M12", "M16", "M20", "M24")),
     Type = factor(Type, levels = c("Mother", "Baby", "Pairs"), ordered = TRUE),
@@ -319,10 +319,10 @@ pair_dot_data$Type <- factor(
 
 # Colors for pairs
 pair_colors <- c(
-  "02" = "red", "03" = "#377EB8", "06" = "#4DAF4A", "09" = "#984EA3", 
-  "10" = "#FF7F00", "12" = "#FFFF33", "13" = "darkblue", "14" = "black", 
-  "15" = "#F781BF", "21" = "blue", "26" = "red4", "27" = "green", 
-  "28" = "magenta", "37" = "cyan", "39" = "steelblue4"
+  "A" = "red", "B" = "#377EB8", "C" = "#4DAF4A", "D" = "#984EA3", 
+  "E" = "#FF7F00", "F" = "#FFFF33", "G" = "darkblue", "H" = "black", 
+  "I" = "#F781BF", "J" = "blue", "K" = "red4", "L" = "green", 
+  "M" = "magenta", "N" = "cyan", "O" = "steelblue4"
 )
 
 # Final plot (unchanged)

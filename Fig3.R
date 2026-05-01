@@ -69,8 +69,6 @@ virome_changes@sam_data$Type <- factor(virome_changes@sam_data$Type, levels = Ty
 # Perform NMDS ordination on the full dataset (NOT a subset)
 ordination_nmds <- ordinate(virome_changes, method = "NMDS", distance = "bray")
 
-# Modify Pair labels (Keep only last two characters, e.g., "02" instead of "E002")
-virome_changes@sam_data$Pair <- gsub("^E0", "", virome_changes@sam_data$Pair)
 
 # Fixed Color Palette for `Type` (Baby vs. Mother)
 type_colors <- c("Baby" = "red1", "Mother" = "cyan4")  
@@ -98,21 +96,21 @@ fig2B <- plot_ordination(virome_changes, ordination_nmds, color = "Pair", shape 
   
   # Restore Pair Legend
   scale_color_manual(values = c(
-    "02" = "red",  
-    "03" = "#377EB8",  
-    "06" = "#4DAF4A",  
-    "09" = "#984EA3",  
-    "10" = "#FF7F00",  
-    "12" = "#FFFF33",  
-    "13" = "darkblue",
-    "14" = "#ff1493",  
-    "15" = "#F781BF",  
-    "21" = "blue",  
-    "26" = "red4",
-    "27" = "green",
-    "28" = "magenta",
-    "37" = "cyan",
-    "39" = "steelblue4"
+    "A" = "red",  
+    "B" = "#377EB8",  
+    "C" = "#4DAF4A",  
+    "D" = "#984EA3",  
+    "E" = "#FF7F00",  
+    "F" = "#FFFF33",  
+    "G" = "darkblue",
+    "H" = "#ff1493",  
+    "I" = "#F781BF",  
+    "J" = "blue",  
+    "K" = "red4",
+    "L" = "green",
+    "M" = "magenta",
+    "N" = "cyan",
+    "O" = "steelblue4"
   ), name = "Pair ID") +
   
   # Merge Shape and Color for Months in One Legend
@@ -153,9 +151,9 @@ purple_palette <- setNames(
 )
 month_shapes <- c("M4"=8,"M8"=22,"M12"=23,"M16"=24,"M20"=25,"M24"=20)  # circle reused
 pair_colors <- c(
-  "02"="red","03"="#377EB8","06"="#4DAF4A","09"="#984EA3","10"="#FF7F00",
-  "12"="#FFFF33","13"="darkblue","14"="black","15"="#F781BF","21"="blue",
-  "26"="red4","27"="green","28"="magenta","37"="cyan","39"="steelblue4"
+  "A"="red","B"="#377EB8","C"="#4DAF4A","D"="#984EA3","E"="#FF7F00",
+  "F"="#FFFF33","G"="darkblue","H"="black","I"="#F781BF","J"="blue",
+  "K"="red4","L"="green","M"="magenta","N"="cyan","O"="steelblue4"
 )
 
 ## ── subset Baby samples & ordination ─────────────────────────────────────────
@@ -165,7 +163,7 @@ baby <- PEARL %>%
   subset_samples(Months %in% month_levels)
 
 sample_data(baby)$Months <- factor(sample_data(baby)$Months, levels = month_levels)
-sample_data(baby)$Pair   <- gsub("^E0","", sample_data(baby)$Pair)
+
 
 ## add variable stroke thickness (only M24 is thick)
 sample_data(baby)$MonthStroke <- ifelse(sample_data(baby)$Months == "M24", 1.4, 0.7)
@@ -241,9 +239,9 @@ month_shapes  <- c("T2"=21,"T3"=22,"B"=23,"W1"=24,"W3"=25,"M4"=8)
 month_stroke  <- c("T2"=.6,"T3"=.6,"B"=.6,"W1"=.6,"W3"=.6,"M4"=1.2)
 
 pair_colors <- c(
-  "02"="red","03"="#377EB8","06"="#4DAF4A","09"="#984EA3","10"="#FF7F00",
-  "12"="#FFFF33","13"="darkblue","14"="black","15"="#F781BF","21"="blue",
-  "26"="red4","27"="green","28"="magenta","37"="cyan","39"="steelblue4"
+  "A"="red","B"="#377EB8","C"="#4DAF4A","D"="#984EA3","E"="#FF7F00",
+  "F"="#FFFF33","G"="darkblue","H"="black","I"="#F781BF","J"="blue",
+  "K"="red4","L"="green","M"="magenta","N"="cyan","O"="steelblue4"
 )
 
 ## 2 ─ subset Mother samples & ordination -------------------------------------
@@ -253,7 +251,8 @@ moms <- PEARL %>%                               # start with the full object
   prune_samples(sample_sums(.) > 0, .) %>%      # drop empty libraries
   subset_samples(Months %in% month_levels & Months != "T1")  # filter months
 sample_data(moms)$Months <- factor(sample_data(moms)$Months, levels = month_levels)
-sample_data(moms)$Pair   <- gsub("^E0","", sample_data(moms)$Pair)
+
+
 
 ## attach the variable outline width
 sample_data(moms)$MonthStroke <- month_stroke[ sample_data(moms)$Months ]
@@ -971,7 +970,7 @@ library(patchwork)
 
 # Add delivery mode
 samples_df_richness_long <- samples_df_richness_long %>%
-  mutate(Delivery = ifelse(Pair %in% c("E002","E009","E010","E037"), "C-section", "Vaginal"))
+  mutate(Delivery = ifelse(Pair %in% c("A","D","E","N"), "C-section", "Vaginal"))
 
 # --- Mothers ---
 mother_months <- c("T1","T2","T3","B","W1","W3","M4")
