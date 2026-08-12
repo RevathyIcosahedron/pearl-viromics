@@ -13,6 +13,8 @@ library(ggpubr)
 library(ggrepel)
 library(tidyverse)
 library(vegan)
+# helper to standardise contig names
+fix_contig <- function(x) str_replace_all(x, "\\.", "_")
 #####################################################################################################
 specific_richness <- estimate_richness(ceiling(otu_table(PEARL)), measures = c("Observed", "Shannon"))
 # Remove rows with "Blank_1.RPKM" and "Blank_2.RPKM"
@@ -50,6 +52,2026 @@ fig2A<- ggplot(samples_df_richness_long, aes(x = factor(Months), y = value)) +
     strip.text = element_text(size = 12),
     plot.title = element_text(size = 16, face = "bold", hjust = 0.5)
   ) 
+#######################################################################################
+#New figure 2A based on the recent model
+library(emmeans)
+library(dplyr)
+
+# Infant observed richness
+baby_observed_ci <- as.data.frame(
+  emmeans(
+    model_obs_baby,
+    ~ Months,
+    type = "response"
+  )
+) %>%
+  transmute(
+    Type = "Baby",
+    Months = as.character(Months),
+    Metric = "Observed",
+    Estimate = response,
+    CI_lower = asymp.LCL,
+    CI_upper = asymp.UCL
+  )
+
+# Infant Shannon diversity
+baby_shannon_ci <- as.data.frame(
+  emmeans(
+    model_shannon_baby,
+    ~ Months,
+    lmer.df = "satterthwaite"
+  )
+) %>%
+  transmute(
+    Type = "Baby",
+    Months = as.character(Months),
+    Metric = "Shannon",
+    Estimate = emmean,
+    CI_lower = lower.CL,
+    CI_upper = upper.CL
+  )
+
+# Maternal observed richness
+mother_observed_ci <- as.data.frame(
+  emmeans(
+    model_obs_mother,
+    ~ Months,
+    type = "response"
+  )
+) %>%
+  transmute(
+    Type = "Mother",
+    Months = as.character(Months),
+    Metric = "Observed",
+    Estimate = response,
+    CI_lower = asymp.LCL,
+    CI_upper = asymp.UCL
+  )
+
+# Maternal Shannon diversity
+mother_shannon_ci <- as.data.frame(
+  emmeans(
+    model_shannon_mother,
+    ~ Months,
+    lmer.df = "satterthwaite"
+  )
+) %>%
+  transmute(
+    Type = "Mother",
+    Months = as.character(Months),
+    Metric = "Shannon",
+    Estimate = emmean,
+    CI_lower = lower.CL,
+    CI_upper = upper.CL
+  )
+
+# Combine all estimates
+alpha_emm_ci <- bind_rows(
+  baby_observed_ci,
+  baby_shannon_ci,
+  mother_observed_ci,
+  mother_shannon_ci
+) %>%
+  mutate(
+    Months = factor(Months, levels = time_order),
+    Metric = factor(
+      Metric,
+      levels = c("Observed", "Shannon")
+    ),
+    Type = factor(
+      Type,
+      levels = c("Baby", "Mother")
+    )
+  )
+
+samples_df_richness_long <- samples_df_richness_long %>%
+  mutate(
+    Months = factor(
+      as.character(Months),
+      levels = time_order
+    )
+  )
+
+###############################################################################
+# SAMPLE NUMBERS FOR EACH FACET AND TIME POINT
+###############################################################################
+
+alpha_sample_labels <- samples_df_richness_long %>%
+  dplyr::filter(!is.na(value)) %>%
+  dplyr::group_by(
+    Type,
+    Metric,
+    Months
+  ) %>%
+  dplyr::summarise(
+    N_samples = dplyr::n(),
+    .groups = "drop"
+  ) %>%
+  dplyr::mutate(
+    Label = paste0("n=", N_samples)
+  )
+
+alpha_sample_labels
+
+
+fig3A2 <- ggplot2::ggplot(
+  samples_df_richness_long,
+  ggplot2::aes(
+    x = Months,
+    y = value
+  )
+) +
+  
+  # Longitudinal trajectories
+  ggplot2::geom_line(
+    ggplot2::aes(
+      group = Pair,
+      colour = Pair
+    ),
+    linewidth = 0.35,
+    alpha = 0.45,
+    na.rm = TRUE
+  ) +
+  
+  # Individual observations
+  ggplot2::geom_point(
+    ggplot2::aes(
+      colour = Pair
+    ),
+    position = ggplot2::position_jitter(
+      width = 0.07,
+      height = 0,
+      seed = 123
+    ),
+    size = 1.3,
+    alpha = 0.75
+  ) +
+  
+  # Model-estimated 95% confidence intervals
+  ggplot2::geom_errorbar(
+    data = alpha_emm_ci,
+    ggplot2::aes(
+      x = Months,
+      ymin = CI_lower,
+      ymax = CI_upper
+    ),
+    inherit.aes = FALSE,
+    width = 0.10,
+    linewidth = 0.5,
+    colour = "black"
+  ) +
+  
+  # Model-estimated marginal means
+  ggplot2::geom_point(
+    data = alpha_emm_ci,
+    ggplot2::aes(
+      x = Months,
+      y = Estimate
+    ),
+    inherit.aes = FALSE,
+    shape = 18,
+    size = 2.4,
+    colour = "black"
+  ) +
+  
+  # Sample number at the top of each facet
+  ggplot2::geom_text(
+    data = alpha_sample_labels,
+    ggplot2::aes(
+      x = Months,
+      y = Inf,
+      label = Label
+    ),
+    inherit.aes = FALSE,
+    vjust = 1.3,
+    size = 2.5,
+    colour = "black"
+  ) +
+  
+  ggplot2::facet_grid(
+    Metric ~ Type,
+    scales = "free"
+  ) +
+  
+  # Leave space above the observations for sample numbers
+  ggplot2::scale_y_continuous(
+    expand = ggplot2::expansion(
+      mult = c(0.05, 0.15)
+    )
+  ) +
+  
+  # Use this if pair_colors is a named vector:
+  ggplot2::scale_colour_manual(
+    values = pair_colors,
+    guide = "none"
+  ) +
+  
+  ggplot2::labs(
+    title = "Alpha diversity",
+    x = "Time point",
+    y = "Alpha-diversity metric"
+  ) +
+  
+  ggplot2::theme_classic(
+    base_size = 8
+  ) +
+  
+  ggplot2::theme(
+    panel.grid = ggplot2::element_blank(),
+    
+    axis.text.x = ggplot2::element_text(
+      size = 7,
+      angle = 45,
+      hjust = 1
+    ),
+    
+    axis.text.y = ggplot2::element_text(size = 7),
+    
+    axis.title.x = ggplot2::element_text(size = 8),
+    axis.title.y = ggplot2::element_text(size = 8),
+    
+    strip.text = ggplot2::element_text(
+      size = 8,
+      face = "bold"
+    ),
+    
+    plot.title = ggplot2::element_text(
+      size = 9,
+      face = "bold",
+      hjust = 0.5
+    ),
+    
+    legend.position = "none"
+  )
+
+print(fig3A2)
+
+
+
+
+#########################################################################################
+#ASSOCIATED STATISTICS
+###############Alpha diversity GLMM and LMM as the data is not in complete blocks,longitudinal and skewed. Repeated measures test wont work (Friedmann)################################
+samples_df_richness$Months <- factor(samples_df_richness$Months, levels = time_order)
+samples_df_richness$Pair   <- factor(samples_df_richness$Pair)
+samples_df_richness$Type   <- factor(samples_df_richness$Type)  # Baby / Mother
+
+########################################################################################
+################################################################################
+# INFANT ALPHA DIVERSITY:
+# DELIVERY-ADJUSTED MIXED MODELS AND COMPLETE STATISTICS
+################################################################################
+
+# Required packages:
+# glmmTMB, lmerTest, lme4, car, emmeans, DHARMa,
+# dplyr, tibble, readr
+
+required_packages <- c(
+  "glmmTMB",
+  "lmerTest",
+  "lme4",
+  "car",
+  "emmeans",
+  "DHARMa",
+  "dplyr",
+  "tibble",
+  "readr"
+)
+
+missing_packages <- required_packages[
+  !vapply(
+    required_packages,
+    requireNamespace,
+    logical(1),
+    quietly = TRUE
+  )
+]
+
+if (length(missing_packages) > 0) {
+  stop(
+    "Install these packages first: ",
+    paste(missing_packages, collapse = ", ")
+  )
+}
+
+
+################################################################################
+# PREPARE INFANT DATA
+################################################################################
+
+infant_month_order <- c(
+  "W3",
+  "M4",
+  "M8",
+  "M12",
+  "M16",
+  "M20",
+  "M24"
+)
+
+# Prefer the original richness table if it is available.
+# Otherwise use the existing baby_data object.
+
+if (exists("samples_df_richness")) {
+  
+  infant_source_data <- samples_df_richness |>
+    dplyr::filter(.data$Type == "Baby")
+  
+} else if (exists("baby_data")) {
+  
+  infant_source_data <- baby_data
+  
+} else {
+  
+  stop(
+    "Neither samples_df_richness nor baby_data exists. ",
+    "Load the alpha-diversity data first."
+  )
+}
+
+baby_delivery_data <- infant_source_data |>
+  dplyr::mutate(
+    Months = factor(
+      trimws(as.character(.data$Months)),
+      levels = infant_month_order
+    ),
+    
+    Pair = factor(.data$Pair),
+    
+    Delivery_raw = trimws(
+      as.character(.data$Delivery)
+    ),
+    
+    Delivery_binary = dplyr::case_when(
+      .data$Delivery_raw == "Normal delivery" ~
+        "Vaginal",
+      
+      .data$Delivery_raw %in% c(
+        "C- Section",
+        "Emergency C- Section"
+      ) ~
+        "C-section",
+      
+      TRUE ~
+        NA_character_
+    ),
+    
+    Delivery_binary = factor(
+      .data$Delivery_binary,
+      levels = c(
+        "Vaginal",
+        "C-section"
+      )
+    )
+  ) |>
+  dplyr::filter(
+    !is.na(.data$Months),
+    !is.na(.data$Pair),
+    !is.na(.data$Delivery_binary)
+  ) |>
+  droplevels()
+
+
+################################################################################
+# VERIFY DELIVERY CLASSIFICATION
+################################################################################
+
+delivery_sample_check <- baby_delivery_data |>
+  dplyr::count(
+    .data$Delivery_raw,
+    .data$Delivery_binary,
+    name = "N_samples"
+  )
+
+delivery_infant_check <- baby_delivery_data |>
+  dplyr::distinct(
+    .data$Pair,
+    .data$Delivery_binary
+  ) |>
+  dplyr::count(
+    .data$Delivery_binary,
+    name = "N_infants"
+  )
+
+delivery_sample_check
+delivery_infant_check
+
+
+################################################################################
+# CREATE OUTCOME-SPECIFIC MODEL DATA
+################################################################################
+
+observed_data_baby <- baby_delivery_data |>
+  dplyr::filter(
+    !is.na(.data$Observed)
+  ) |>
+  droplevels()
+
+shannon_data_baby <- baby_delivery_data |>
+  dplyr::filter(
+    !is.na(.data$Shannon)
+  ) |>
+  droplevels()
+
+
+################################################################################
+# SAMPLE AVAILABILITY BY MONTH
+################################################################################
+
+observed_month_counts <- observed_data_baby |>
+  dplyr::group_by(
+    .data$Months,
+    .drop = FALSE
+  ) |>
+  dplyr::summarise(
+    N_samples = dplyr::n(),
+    N_infants = dplyr::n_distinct(.data$Pair),
+    .groups = "drop"
+  ) |>
+  dplyr::mutate(
+    Month = as.character(.data$Months)
+  ) |>
+  dplyr::select(
+    .data$Month,
+    .data$N_samples,
+    .data$N_infants
+  )
+
+shannon_month_counts <- shannon_data_baby |>
+  dplyr::group_by(
+    .data$Months,
+    .drop = FALSE
+  ) |>
+  dplyr::summarise(
+    N_samples = dplyr::n(),
+    N_infants = dplyr::n_distinct(.data$Pair),
+    .groups = "drop"
+  ) |>
+  dplyr::mutate(
+    Month = as.character(.data$Months)
+  ) |>
+  dplyr::select(
+    .data$Month,
+    .data$N_samples,
+    .data$N_infants
+  )
+
+observed_month_counts
+shannon_month_counts
+
+
+################################################################################
+# FIT DELIVERY-ADJUSTED MIXED MODELS
+################################################################################
+
+model_obs_baby <- glmmTMB::glmmTMB(
+  Observed ~ Months +
+    Delivery_binary +
+    (1 | Pair),
+  family = glmmTMB::nbinom2(
+    link = "log"
+  ),
+  data = observed_data_baby
+)
+
+model_shannon_baby <- lmerTest::lmer(
+  Shannon ~ Months +
+    Delivery_binary +
+    (1 | Pair),
+  data = shannon_data_baby,
+  REML = TRUE
+)
+
+summary(model_obs_baby)
+summary(model_shannon_baby)
+
+
+################################################################################
+# TYPE III OMNIBUS TESTS
+################################################################################
+
+observed_type3_raw <- car::Anova(
+  model_obs_baby,
+  type = "III"
+) |>
+  as.data.frame() |>
+  tibble::rownames_to_column(
+    var = "Term"
+  )
+
+shannon_type3_raw <- stats::anova(
+  model_shannon_baby,
+  type = 3,
+  ddf = "Satterthwaite"
+) |>
+  as.data.frame() |>
+  tibble::rownames_to_column(
+    var = "Term"
+  )
+
+observed_omnibus_section <- observed_type3_raw |>
+  dplyr::filter(
+    .data$Term %in% c(
+      "Months",
+      "Delivery_binary"
+    )
+  ) |>
+  dplyr::transmute(
+    Section = "Type III omnibus test",
+    Outcome = "Observed vOTU richness",
+    Term_or_contrast = .data$Term,
+    Scale = "Model term",
+    Statistic = as.numeric(.data[["Chisq"]]),
+    Statistic_type = "Type III Wald chi-square",
+    Numerator_df = as.numeric(.data[["Df"]]),
+    Denominator_df = NA_real_,
+    P_unadjusted = as.numeric(
+      .data[["Pr(>Chisq)"]]
+    ),
+    P_adjusted = NA_real_,
+    Adjustment_method =
+      "Not applicable to the omnibus test",
+    Notes = paste(
+      "The term has multiple coefficients;",
+      "therefore, it does not have one effect estimate."
+    )
+  )
+
+shannon_omnibus_section <- shannon_type3_raw |>
+  dplyr::filter(
+    .data$Term %in% c(
+      "Months",
+      "Delivery_binary"
+    )
+  ) |>
+  dplyr::transmute(
+    Section = "Type III omnibus test",
+    Outcome = "Shannon diversity",
+    Term_or_contrast = .data$Term,
+    Scale = "Model term",
+    Statistic = as.numeric(
+      .data[["F value"]]
+    ),
+    Statistic_type =
+      "Type III F-test with Satterthwaite degrees of freedom",
+    Numerator_df = as.numeric(
+      .data[["NumDF"]]
+    ),
+    Denominator_df = as.numeric(
+      .data[["DenDF"]]
+    ),
+    P_unadjusted = as.numeric(
+      .data[["Pr(>F)"]]
+    ),
+    P_adjusted = NA_real_,
+    Adjustment_method =
+      "Not applicable to the omnibus test",
+    Notes = paste(
+      "The term has multiple coefficients;",
+      "therefore, it does not have one effect estimate."
+    )
+  )
+
+
+################################################################################
+# FIXED-EFFECT COEFFICIENTS
+################################################################################
+
+wald_multiplier <- stats::qnorm(0.975)
+
+observed_fixed_raw <- summary(
+  model_obs_baby
+)$coefficients$cond |>
+  as.data.frame() |>
+  tibble::rownames_to_column(
+    var = "Term"
+  )
+
+observed_fixed_section <- observed_fixed_raw |>
+  dplyr::transmute(
+    Section = "Fixed-effect coefficient",
+    Outcome = "Observed vOTU richness",
+    Term_or_contrast = .data$Term,
+    Scale = "Log expected count",
+    Estimate = as.numeric(
+      .data[["Estimate"]]
+    ),
+    SE = as.numeric(
+      .data[["Std. Error"]]
+    ),
+    CI_lower_unadjusted =
+      .data[["Estimate"]] -
+      wald_multiplier *
+      .data[["Std. Error"]],
+    CI_upper_unadjusted =
+      .data[["Estimate"]] +
+      wald_multiplier *
+      .data[["Std. Error"]],
+    Response_estimate =
+      exp(.data[["Estimate"]]),
+    Response_CI_lower_unadjusted =
+      exp(
+        .data[["Estimate"]] -
+          wald_multiplier *
+          .data[["Std. Error"]]
+      ),
+    Response_CI_upper_unadjusted =
+      exp(
+        .data[["Estimate"]] +
+          wald_multiplier *
+          .data[["Std. Error"]]
+      ),
+    Statistic = as.numeric(
+      .data[["z value"]]
+    ),
+    Statistic_type = "Wald z-test",
+    Numerator_df = 1,
+    Denominator_df = Inf,
+    P_unadjusted = as.numeric(
+      .data[["Pr(>|z|)"]]
+    ),
+    P_adjusted = NA_real_,
+    Adjustment_method =
+      "No multiple-comparison adjustment",
+    Notes = paste(
+      "Exponentiated estimates are expected-count ratios;",
+      "W3 and vaginal delivery are the reference levels."
+    )
+  )
+
+shannon_fixed_raw <- summary(
+  model_shannon_baby
+)$coefficients |>
+  as.data.frame() |>
+  tibble::rownames_to_column(
+    var = "Term"
+  )
+
+shannon_fixed_section <- shannon_fixed_raw |>
+  dplyr::transmute(
+    Section = "Fixed-effect coefficient",
+    Outcome = "Shannon diversity",
+    Term_or_contrast = .data$Term,
+    Scale = "Shannon diversity units",
+    Estimate = as.numeric(
+      .data[["Estimate"]]
+    ),
+    SE = as.numeric(
+      .data[["Std. Error"]]
+    ),
+    CI_lower_unadjusted =
+      .data[["Estimate"]] -
+      wald_multiplier *
+      .data[["Std. Error"]],
+    CI_upper_unadjusted =
+      .data[["Estimate"]] +
+      wald_multiplier *
+      .data[["Std. Error"]],
+    Statistic = as.numeric(
+      .data[["t value"]]
+    ),
+    Statistic_type =
+      "t-test with Satterthwaite degrees of freedom",
+    Numerator_df = 1,
+    Denominator_df = as.numeric(
+      .data[["df"]]
+    ),
+    P_unadjusted = as.numeric(
+      .data[["Pr(>|t|)"]]
+    ),
+    P_adjusted = NA_real_,
+    Adjustment_method =
+      "No multiple-comparison adjustment",
+    Notes = paste(
+      "W3 and vaginal delivery are",
+      "the reference levels."
+    )
+  )
+
+
+################################################################################
+# RANDOM-EFFECT AND MODEL INFORMATION
+################################################################################
+
+observed_varcorr <- lme4::VarCorr(
+  model_obs_baby
+)
+
+shannon_varcorr <- lme4::VarCorr(
+  model_shannon_baby
+)
+
+observed_pair_variance <- as.numeric(
+  observed_varcorr$cond$Pair[1, 1]
+)
+
+observed_pair_SD <- attr(
+  observed_varcorr$cond$Pair,
+  "stddev"
+)[1]
+
+shannon_pair_variance <- as.numeric(
+  shannon_varcorr$Pair[1, 1]
+)
+
+shannon_pair_SD <- attr(
+  shannon_varcorr$Pair,
+  "stddev"
+)[1]
+
+shannon_residual_SD <- stats::sigma(
+  model_shannon_baby
+)
+
+shannon_residual_variance <-
+  shannon_residual_SD^2
+
+model_information_section <- tibble::tibble(
+  Section = "Model information",
+  
+  Outcome = c(
+    "Observed vOTU richness",
+    "Shannon diversity"
+  ),
+  
+  Term_or_contrast = "Overall model",
+  
+  AIC = c(
+    stats::AIC(model_obs_baby),
+    stats::AIC(model_shannon_baby)
+  ),
+  
+  BIC = c(
+    stats::BIC(model_obs_baby),
+    stats::BIC(model_shannon_baby)
+  ),
+  
+  Log_likelihood = c(
+    as.numeric(stats::logLik(model_obs_baby)),
+    as.numeric(stats::logLik(model_shannon_baby))
+  ),
+  
+  Deviance = c(
+    stats::deviance(model_obs_baby),
+    stats::deviance(model_shannon_baby)
+  ),
+  
+  Residual_df = c(
+    stats::df.residual(model_obs_baby),
+    stats::df.residual(model_shannon_baby)
+  ),
+  
+  Notes = c(
+    paste(
+      "Negative-binomial NB2 mixed model;",
+      "delivery was included as a fixed effect",
+      "and Pair as a random intercept."
+    ),
+    paste(
+      "Gaussian linear mixed model;",
+      "delivery was included as a fixed effect",
+      "and Pair as a random intercept."
+    )
+  )
+)
+
+
+################################################################################
+# FOR REPORTING SAMPLE-AVAILABILITY METRICS
+################################################################################
+
+observed_sample_section <- observed_month_counts |>
+  dplyr::transmute(
+    Section = "Sample availability",
+    Outcome = "Observed vOTU richness",
+    Term_or_contrast = paste0(
+      "Month ",
+      .data$Month
+    ),
+    Level_1 = .data$Month,
+    N_samples_level_1 = .data$N_samples,
+    N_infants_level_1 = .data$N_infants,
+    Notes =
+      "Numbers available for this outcome at this month."
+  )
+
+shannon_sample_section <- shannon_month_counts |>
+  dplyr::transmute(
+    Section = "Sample availability",
+    Outcome = "Shannon diversity",
+    Term_or_contrast = paste0(
+      "Month ",
+      .data$Month
+    ),
+    Level_1 = .data$Month,
+    N_samples_level_1 = .data$N_samples,
+    N_infants_level_1 = .data$N_infants,
+    Notes =
+      "Numbers available for this outcome at this month."
+  )
+
+
+################################################################################
+# ESTIMATED MARGINAL MEANS
+################################################################################
+
+# These means are adjusted for delivery mode.
+
+observed_emm_grid <- emmeans::emmeans(
+  model_obs_baby,
+  specs = ~ Months
+)
+
+shannon_emm_grid <- emmeans::emmeans(
+  model_shannon_baby,
+  specs = ~ Months
+)
+
+observed_emm_raw <- summary(
+  observed_emm_grid,
+  type = "response",
+  infer = c(TRUE, FALSE)
+) |>
+  as.data.frame()
+
+shannon_emm_raw <- summary(
+  shannon_emm_grid,
+  infer = c(TRUE, FALSE)
+) |>
+  as.data.frame()
+
+observed_means_section <- observed_emm_raw |>
+  dplyr::transmute(
+    Section = "Predicted marginal mean",
+    Outcome = "Observed vOTU richness",
+    Term_or_contrast = paste0(
+      "Month ",
+      as.character(.data$Months)
+    ),
+    Level_1 = as.character(.data$Months),
+    Scale = "Expected vOTU count",
+    Estimate = as.numeric(.data$response),
+    SE = as.numeric(.data$SE),
+    CI_lower_unadjusted = as.numeric(
+      .data[["asymp.LCL"]]
+    ),
+    CI_upper_unadjusted = as.numeric(
+      .data[["asymp.UCL"]]
+    ),
+    Notes =
+      "Estimated marginal mean adjusted for delivery mode."
+  ) |>
+  dplyr::left_join(
+    observed_month_counts |>
+      dplyr::rename(
+        Level_1 = .data$Month,
+        N_samples_level_1 = .data$N_samples,
+        N_infants_level_1 = .data$N_infants
+      ),
+    by = "Level_1"
+  )
+
+shannon_means_section <- shannon_emm_raw |>
+  dplyr::transmute(
+    Section = "Predicted marginal mean",
+    Outcome = "Shannon diversity",
+    Term_or_contrast = paste0(
+      "Month ",
+      as.character(.data$Months)
+    ),
+    Level_1 = as.character(.data$Months),
+    Scale = "Shannon diversity units",
+    Estimate = as.numeric(.data$emmean),
+    SE = as.numeric(.data$SE),
+    CI_lower_unadjusted = as.numeric(
+      .data[["lower.CL"]]
+    ),
+    CI_upper_unadjusted = as.numeric(
+      .data[["upper.CL"]]
+    ),
+    Denominator_df = as.numeric(.data$df),
+    Notes =
+      "Estimated marginal mean adjusted for delivery mode."
+  ) |>
+  dplyr::left_join(
+    shannon_month_counts |>
+      dplyr::rename(
+        Level_1 = .data$Month,
+        N_samples_level_1 = .data$N_samples,
+        N_infants_level_1 = .data$N_infants
+      ),
+    by = "Level_1"
+  )
+
+
+################################################################################
+# HELPER FOR STANDARDISING EMMEANS CONTRAST OUTPUT
+################################################################################
+
+standardise_contrast_summary <- function(
+    contrast_summary
+) {
+  
+  contrast_data <- as.data.frame(
+    contrast_summary
+  )
+  
+  lower_column <- intersect(
+    c("asymp.LCL", "lower.CL"),
+    names(contrast_data)
+  )[1]
+  
+  upper_column <- intersect(
+    c("asymp.UCL", "upper.CL"),
+    names(contrast_data)
+  )[1]
+  
+  statistic_column <- intersect(
+    c("z.ratio", "t.ratio"),
+    names(contrast_data)
+  )[1]
+  
+  if (
+    is.na(lower_column) ||
+    is.na(upper_column) ||
+    is.na(statistic_column)
+  ) {
+    stop(
+      "Could not identify the confidence-interval ",
+      "or test-statistic columns in emmeans output."
+    )
+  }
+  
+  tibble::tibble(
+    Contrast = as.character(
+      contrast_data$contrast
+    ),
+    
+    Estimate = as.numeric(
+      contrast_data$estimate
+    ),
+    
+    SE = as.numeric(
+      contrast_data$SE
+    ),
+    
+    Denominator_df = as.numeric(
+      contrast_data$df
+    ),
+    
+    CI_lower = as.numeric(
+      contrast_data[[lower_column]]
+    ),
+    
+    CI_upper = as.numeric(
+      contrast_data[[upper_column]]
+    ),
+    
+    Statistic = as.numeric(
+      contrast_data[[statistic_column]]
+    ),
+    
+    P_value = as.numeric(
+      contrast_data$p.value
+    )
+  )
+}
+
+
+################################################################################
+# ALL PAIRWISE MONTH COMPARISONS
+################################################################################
+
+# revpairwise gives later month minus earlier month,
+# for example M4 - W3.
+
+observed_pairwise_grid <- emmeans::contrast(
+  observed_emm_grid,
+  method = "revpairwise"
+)
+
+shannon_pairwise_grid <- emmeans::contrast(
+  shannon_emm_grid,
+  method = "revpairwise"
+)
+
+# Unadjusted results
+
+observed_pairwise_unadjusted <-
+  standardise_contrast_summary(
+    summary(
+      observed_pairwise_grid,
+      infer = c(TRUE, TRUE),
+      adjust = "none"
+    )
+  )
+
+shannon_pairwise_unadjusted <-
+  standardise_contrast_summary(
+    summary(
+      shannon_pairwise_grid,
+      infer = c(TRUE, TRUE),
+      adjust = "none"
+    )
+  )
+
+# Tukey-adjusted results.
+# Adjustment is across all 21 comparisons among seven months.
+
+observed_pairwise_adjusted <-
+  standardise_contrast_summary(
+    summary(
+      observed_pairwise_grid,
+      infer = c(TRUE, TRUE),
+      adjust = "tukey"
+    )
+  )
+
+shannon_pairwise_adjusted <-
+  standardise_contrast_summary(
+    summary(
+      shannon_pairwise_grid,
+      infer = c(TRUE, TRUE),
+      adjust = "tukey"
+    )
+  )
+
+
+################################################################################
+# HELPER FOR SPLITTING CONTRAST NAMES
+################################################################################
+
+split_contrast_levels <- function(
+    contrast_names
+) {
+  
+  contrast_parts <- strsplit(
+    contrast_names,
+    split = " - ",
+    fixed = TRUE
+  )
+  
+  tibble::tibble(
+    Level_1 = vapply(
+      contrast_parts,
+      function(x) x[1],
+      character(1)
+    ),
+    
+    Level_2 = vapply(
+      contrast_parts,
+      function(x) x[2],
+      character(1)
+    )
+  )
+}
+
+
+################################################################################
+# HELPER FOR ADDING SAMPLE NUMBERS TO CONTRASTS
+################################################################################
+
+add_contrast_sample_counts <- function(
+    contrast_table,
+    model_data,
+    month_counts
+) {
+  
+  level_1_counts <- month_counts |>
+    dplyr::rename(
+      Level_1 = .data$Month,
+      N_samples_level_1 = .data$N_samples,
+      N_infants_level_1 = .data$N_infants
+    )
+  
+  level_2_counts <- month_counts |>
+    dplyr::rename(
+      Level_2 = .data$Month,
+      N_samples_level_2 = .data$N_samples,
+      N_infants_level_2 = .data$N_infants
+    )
+  
+  contrast_table <- contrast_table |>
+    dplyr::left_join(
+      level_1_counts,
+      by = "Level_1"
+    ) |>
+    dplyr::left_join(
+      level_2_counts,
+      by = "Level_2"
+    )
+  
+  contrast_table$N_infants_with_both <-
+    mapply(
+      FUN = function(first_month, second_month) {
+        
+        model_data |>
+          dplyr::distinct(
+            .data$Pair,
+            .data$Months
+          ) |>
+          dplyr::mutate(
+            Month = as.character(.data$Months)
+          ) |>
+          dplyr::filter(
+            .data$Month %in% c(
+              first_month,
+              second_month
+            )
+          ) |>
+          dplyr::count(
+            .data$Pair,
+            name = "N_months"
+          ) |>
+          dplyr::summarise(
+            N = sum(.data$N_months == 2),
+            .groups = "drop"
+          ) |>
+          dplyr::pull("N")
+      },
+      
+      contrast_table$Level_1,
+      contrast_table$Level_2
+    )
+  
+  contrast_table
+}
+
+
+################################################################################
+# OBSERVED-RICHNESS PAIRWISE TABLE
+################################################################################
+
+observed_contrast_levels <- split_contrast_levels(
+  observed_pairwise_unadjusted$Contrast
+)
+
+observed_pairwise_section <-
+  observed_pairwise_unadjusted |>
+  dplyr::rename(
+    Term_or_contrast = .data$Contrast,
+    CI_lower_unadjusted = .data$CI_lower,
+    CI_upper_unadjusted = .data$CI_upper,
+    P_unadjusted = .data$P_value
+  ) |>
+  dplyr::left_join(
+    observed_pairwise_adjusted |>
+      dplyr::transmute(
+        Term_or_contrast = .data$Contrast,
+        CI_lower_adjusted = .data$CI_lower,
+        CI_upper_adjusted = .data$CI_upper,
+        P_adjusted = .data$P_value
+      ),
+    by = "Term_or_contrast"
+  ) |>
+  dplyr::bind_cols(
+    observed_contrast_levels
+  ) |>
+  dplyr::mutate(
+    Section = "Pairwise month contrast",
+    Outcome = "Observed vOTU richness",
+    Scale = "Log expected-count ratio",
+    Response_estimate = exp(.data$Estimate),
+    Response_CI_lower_unadjusted =
+      exp(.data$CI_lower_unadjusted),
+    Response_CI_upper_unadjusted =
+      exp(.data$CI_upper_unadjusted),
+    Response_CI_lower_adjusted =
+      exp(.data$CI_lower_adjusted),
+    Response_CI_upper_adjusted =
+      exp(.data$CI_upper_adjusted),
+    Statistic_type = "Wald z-test",
+    Numerator_df = 1,
+    Adjustment_method = paste(
+      "Tukey adjustment across all 21",
+      "pairwise comparisons among seven months"
+    ),
+    Notes = paste(
+      "Response_estimate is the expected-richness ratio;",
+      "values above 1 indicate higher richness",
+      "at Level_1 than Level_2."
+    )
+  ) |>
+  add_contrast_sample_counts(
+    model_data = observed_data_baby,
+    month_counts = observed_month_counts
+  )
+
+
+################################################################################
+# SHANNON-DIVERSITY PAIRWISE TABLE
+################################################################################
+
+shannon_contrast_levels <- split_contrast_levels(
+  shannon_pairwise_unadjusted$Contrast
+)
+
+shannon_pairwise_section <-
+  shannon_pairwise_unadjusted |>
+  dplyr::rename(
+    Term_or_contrast = .data$Contrast,
+    CI_lower_unadjusted = .data$CI_lower,
+    CI_upper_unadjusted = .data$CI_upper,
+    P_unadjusted = .data$P_value
+  ) |>
+  dplyr::left_join(
+    shannon_pairwise_adjusted |>
+      dplyr::transmute(
+        Term_or_contrast = .data$Contrast,
+        CI_lower_adjusted = .data$CI_lower,
+        CI_upper_adjusted = .data$CI_upper,
+        P_adjusted = .data$P_value
+      ),
+    by = "Term_or_contrast"
+  ) |>
+  dplyr::bind_cols(
+    shannon_contrast_levels
+  ) |>
+  dplyr::mutate(
+    Section = "Pairwise month contrast",
+    Outcome = "Shannon diversity",
+    Scale = "Difference in Shannon diversity",
+    Statistic_type =
+      "t-test with Satterthwaite degrees of freedom",
+    Numerator_df = 1,
+    Adjustment_method = paste(
+      "Tukey adjustment across all 21",
+      "pairwise comparisons among seven months"
+    ),
+    Notes = paste(
+      "Positive estimates indicate higher Shannon diversity",
+      "at Level_1 than Level_2."
+    )
+  ) |>
+  add_contrast_sample_counts(
+    model_data = shannon_data_baby,
+    month_counts = shannon_month_counts
+  )
+
+
+################################################################################
+# OBSERVED-RICHNESS DIAGNOSTICS
+################################################################################
+
+set.seed(123)
+
+observed_simulated_residuals <-
+  DHARMa::simulateResiduals(
+    fittedModel = model_obs_baby,
+    n = 1000,
+    plot = FALSE
+  )
+
+observed_uniformity_test <-
+  DHARMa::testUniformity(
+    observed_simulated_residuals
+  )
+
+observed_dispersion_test <-
+  DHARMa::testDispersion(
+    observed_simulated_residuals
+  )
+
+observed_zero_inflation_test <-
+  DHARMa::testZeroInflation(
+    observed_simulated_residuals
+  )
+
+observed_outlier_test <-
+  DHARMa::testOutliers(
+    observed_simulated_residuals
+  )
+
+extract_test_statistic <- function(
+    test_object
+) {
+  
+  if (!is.null(test_object$statistic)) {
+    return(
+      as.numeric(test_object$statistic[1])
+    )
+  }
+  
+  if (!is.null(test_object$estimate)) {
+    return(
+      as.numeric(test_object$estimate[1])
+    )
+  }
+  
+  NA_real_
+}
+
+extract_test_p <- function(
+    test_object
+) {
+  
+  if (!is.null(test_object$p.value)) {
+    return(
+      as.numeric(test_object$p.value[1])
+    )
+  }
+  
+  NA_real_
+}
+
+observed_diagnostics_section <- tibble::tibble(
+  Section = "Model diagnostic",
+  Outcome = "Observed vOTU richness",
+  
+  Term_or_contrast = c(
+    "DHARMa residual uniformity",
+    "DHARMa dispersion",
+    "DHARMa zero inflation",
+    "DHARMa outliers",
+    "Positive-definite Hessian",
+    "Optimizer convergence code"
+  ),
+  
+  Statistic = c(
+    extract_test_statistic(
+      observed_uniformity_test
+    ),
+    extract_test_statistic(
+      observed_dispersion_test
+    ),
+    extract_test_statistic(
+      observed_zero_inflation_test
+    ),
+    extract_test_statistic(
+      observed_outlier_test
+    ),
+    as.numeric(
+      isTRUE(model_obs_baby$sdr$pdHess)
+    ),
+    as.numeric(
+      model_obs_baby$fit$convergence
+    )
+  ),
+  
+  P_unadjusted = c(
+    extract_test_p(
+      observed_uniformity_test
+    ),
+    extract_test_p(
+      observed_dispersion_test
+    ),
+    extract_test_p(
+      observed_zero_inflation_test
+    ),
+    extract_test_p(
+      observed_outlier_test
+    ),
+    NA_real_,
+    NA_real_
+  ),
+  
+  Notes = c(
+    "A large p-value provides no evidence of non-uniform residuals.",
+    "A large p-value provides no evidence of residual over- or underdispersion.",
+    "A large p-value provides no evidence of excess zeros.",
+    "A large p-value provides no evidence of an unusual outlier frequency.",
+    "A value of 1 indicates a positive-definite Hessian.",
+    "A value of 0 indicates normal optimizer convergence."
+  )
+)
+
+
+################################################################################
+# SHANNON-DIVERSITY DIAGNOSTICS
+################################################################################
+
+shannon_standardised_residuals <-
+  stats::residuals(model_shannon_baby) /
+  stats::sigma(model_shannon_baby)
+
+shannon_shapiro_test <- stats::shapiro.test(
+  shannon_standardised_residuals
+)
+
+shannon_singular_fit <- lme4::isSingular(
+  model_shannon_baby,
+  tol = 1e-4
+)
+
+shannon_convergence_message <-
+  model_shannon_baby@optinfo$conv$lme4$messages
+
+if (is.null(shannon_convergence_message)) {
+  shannon_convergence_note <-
+    "No convergence warning was returned."
+} else {
+  shannon_convergence_note <- paste(
+    shannon_convergence_message,
+    collapse = "; "
+  )
+}
+
+shannon_diagnostics_section <- tibble::tibble(
+  Section = "Model diagnostic",
+  Outcome = "Shannon diversity",
+  
+  Term_or_contrast = c(
+    "Shapiro-Wilk residual normality",
+    "Singular fit",
+    "Maximum absolute standardised residual",
+    "Convergence warning"
+  ),
+  
+  Statistic = c(
+    as.numeric(
+      shannon_shapiro_test$statistic
+    ),
+    as.numeric(shannon_singular_fit),
+    max(
+      abs(shannon_standardised_residuals),
+      na.rm = TRUE
+    ),
+    as.numeric(
+      !is.null(shannon_convergence_message)
+    )
+  ),
+  
+  P_unadjusted = c(
+    as.numeric(shannon_shapiro_test$p.value),
+    NA_real_,
+    NA_real_,
+    NA_real_
+  ),
+  
+  Notes = c(
+    "A large p-value provides no evidence against normally distributed residuals.",
+    "A value of 0 indicates that the model was not singular.",
+    "Values larger than approximately 3 may indicate an influential observation.",
+    shannon_convergence_note
+  )
+)
+
+
+################################################################################
+# COMBINE EVERYTHING INTO ONE TABLE
+################################################################################
+
+infant_alpha_statistics <- dplyr::bind_rows(
+  model_information_section,
+  observed_sample_section,
+  shannon_sample_section,
+  observed_omnibus_section,
+  shannon_omnibus_section,
+  observed_fixed_section,
+  shannon_fixed_section,
+  observed_means_section,
+  shannon_means_section,
+  observed_pairwise_section,
+  shannon_pairwise_section,
+  observed_diagnostics_section,
+  shannon_diagnostics_section
+) |>
+  dplyr::mutate(
+    Model_formula = dplyr::case_when(
+      .data$Outcome == "Observed vOTU richness" ~
+        paste(
+          "Observed ~ Months + Delivery_binary",
+          "+ (1 | Pair)"
+        ),
+      
+      .data$Outcome == "Shannon diversity" ~
+        paste(
+          "Shannon ~ Months + Delivery_binary",
+          "+ (1 | Pair)"
+        ),
+      
+      TRUE ~
+        NA_character_
+    ),
+    
+    Model_distribution = dplyr::case_when(
+      .data$Outcome == "Observed vOTU richness" ~
+        "Negative binomial NB2 with log link",
+      
+      .data$Outcome == "Shannon diversity" ~
+        "Gaussian with identity link",
+      
+      TRUE ~
+        NA_character_
+    ),
+    
+    N_model_observations = dplyr::case_when(
+      .data$Outcome == "Observed vOTU richness" ~
+        nrow(observed_data_baby),
+      
+      .data$Outcome == "Shannon diversity" ~
+        nrow(shannon_data_baby),
+      
+      TRUE ~
+        NA_integer_
+    ),
+    
+    N_model_infants = dplyr::case_when(
+      .data$Outcome == "Observed vOTU richness" ~
+        dplyr::n_distinct(
+          observed_data_baby$Pair
+        ),
+      
+      .data$Outcome == "Shannon diversity" ~
+        dplyr::n_distinct(
+          shannon_data_baby$Pair
+        ),
+      
+      TRUE ~
+        NA_integer_
+    ),
+    
+    Pair_random_intercept_variance =
+      dplyr::case_when(
+        .data$Outcome ==
+          "Observed vOTU richness" ~
+          observed_pair_variance,
+        
+        .data$Outcome ==
+          "Shannon diversity" ~
+          shannon_pair_variance,
+        
+        TRUE ~
+          NA_real_
+      ),
+    
+    Pair_random_intercept_SD =
+      dplyr::case_when(
+        .data$Outcome ==
+          "Observed vOTU richness" ~
+          observed_pair_SD,
+        
+        .data$Outcome ==
+          "Shannon diversity" ~
+          shannon_pair_SD,
+        
+        TRUE ~
+          NA_real_
+      ),
+    
+    Residual_variance =
+      dplyr::case_when(
+        .data$Outcome ==
+          "Shannon diversity" ~
+          shannon_residual_variance,
+        
+        TRUE ~
+          NA_real_
+      ),
+    
+    Residual_SD =
+      dplyr::case_when(
+        .data$Outcome ==
+          "Shannon diversity" ~
+          shannon_residual_SD,
+        
+        TRUE ~
+          NA_real_
+      ),
+    
+    Dispersion_parameter =
+      dplyr::case_when(
+        .data$Outcome ==
+          "Observed vOTU richness" ~
+          stats::sigma(model_obs_baby),
+        
+        TRUE ~
+          NA_real_
+      ),
+    
+    Month_reference = "W3",
+    Delivery_reference = "Vaginal"
+  ) |>
+  dplyr::select(
+    dplyr::any_of(
+      c(
+        "Section",
+        "Outcome",
+        "Term_or_contrast",
+        "Level_1",
+        "Level_2",
+        "Scale",
+        "Estimate",
+        "SE",
+        "CI_lower_unadjusted",
+        "CI_upper_unadjusted",
+        "CI_lower_adjusted",
+        "CI_upper_adjusted",
+        "Response_estimate",
+        "Response_CI_lower_unadjusted",
+        "Response_CI_upper_unadjusted",
+        "Response_CI_lower_adjusted",
+        "Response_CI_upper_adjusted",
+        "Statistic",
+        "Statistic_type",
+        "Numerator_df",
+        "Denominator_df",
+        "P_unadjusted",
+        "P_adjusted",
+        "Adjustment_method",
+        "N_samples_level_1",
+        "N_infants_level_1",
+        "N_samples_level_2",
+        "N_infants_level_2",
+        "N_infants_with_both",
+        "N_model_observations",
+        "N_model_infants",
+        "Pair_random_intercept_variance",
+        "Pair_random_intercept_SD",
+        "Residual_variance",
+        "Residual_SD",
+        "Dispersion_parameter",
+        "AIC",
+        "BIC",
+        "Log_likelihood",
+        "Deviance",
+        "Residual_df",
+        "Model_formula",
+        "Model_distribution",
+        "Month_reference",
+        "Delivery_reference",
+        "Notes"
+      )
+    )
+  )
+################################################################################
+# EXPORT COMPLETE TABLES
+################################################################################
+
+readr::write_tsv(
+  infant_alpha_statistics,
+  "infant_alpha_diversity_delivery_adjusted_complete_statistics.tsv",
+  na = ""
+)
+
+
+
+
+
+###############################################################################
+###############################################################################
+# MATERNAL ALPHA-DIVERSITY STATISTICS TABLE- OVERALL
+###############################################################################
+
+obs_mother_type3 <- car::Anova(
+  model_obs_mother,
+  type = "III"
+)
+
+shannon_mother_type3 <- stats::anova(
+  model_shannon_mother,
+  type = 3,
+  ddf = "Satterthwaite"
+)
+
+obs_mother_vc <- VarCorr(model_obs_mother)
+shannon_mother_vc <- VarCorr(model_shannon_mother)
+
+maternal_alpha_statistics <- tibble::tibble(
+  Population = "Mother",
+  
+  Outcome = c(
+    "Observed vOTU richness",
+    "Shannon diversity"
+  ),
+  
+  Model = c(
+    "Negative-binomial GLMM",
+    "Linear LMM"
+  ),
+  
+  Formula = c(
+    "Observed ~ Months + (1 | Pair)",
+    "Shannon ~ Months + (1 | Pair)"
+  ),
+  
+  Test = c(
+    "Type III Wald chi-square",
+    "Type III F-test with Satterthwaite df"
+  ),
+  
+  Test_statistic = c(
+    as.numeric(
+      obs_mother_type3["Months", "Chisq"]
+    ),
+    as.numeric(
+      shannon_mother_type3["Months", "F value"]
+    )
+  ),
+  
+  Numerator_df = c(
+    as.numeric(
+      obs_mother_type3["Months", "Df"]
+    ),
+    as.numeric(
+      shannon_mother_type3["Months", "NumDF"]
+    )
+  ),
+  
+  Denominator_df = c(
+    NA_real_,
+    as.numeric(
+      shannon_mother_type3["Months", "DenDF"]
+    )
+  ),
+  
+  P_value = c(
+    as.numeric(
+      obs_mother_type3["Months", "Pr(>Chisq)"]
+    ),
+    as.numeric(
+      shannon_mother_type3["Months", "Pr(>F)"]
+    )
+  ),
+  
+  N_observations = c(
+    nobs(model_obs_mother),
+    nobs(model_shannon_mother)
+  ),
+  
+  N_mothers = dplyr::n_distinct(
+    mother_data$Pair
+  ),
+  
+  Pair_random_intercept_variance = c(
+    as.numeric(
+      obs_mother_vc$cond$Pair[1, 1]
+    ),
+    as.numeric(
+      shannon_mother_vc$Pair[1, 1]
+    )
+  ),
+  
+  Residual_variance = c(
+    NA_real_,
+    sigma(model_shannon_mother)^2
+  ),
+  
+  Dispersion_parameter = c(
+    summary(model_obs_mother)$sigma,
+    NA_real_
+  ),
+  
+  Notes = "Overall time-point effect; no multiple-comparison adjustment applies."
+)
+
+print(
+  maternal_alpha_statistics,
+  width = Inf
+)
+
+readr::write_tsv(
+  maternal_alpha_statistics,
+  "maternal_alpha_diversity_statistics.tsv"
+)
+
+############################################PERMANOVA AND BETA DISPERSION##########################
+#Betadiversity dispersion test
+dispersion_test_baby <- betadisper(dist_matrix_baby, metadata_baby$Months)#Line 320
+set.seed(123)
+permutest(dispersion_test_baby,permutations = permute::how(nperm = 999, blocks = metadata_baby$Pair))
+tukey_disp <- TukeyHSD(dispersion_test_baby)
+print(tukey_disp)
+dispersion_test_mother <- betadisper(dist_matrix_mother, metadata_mother$Months)
+set.seed(123)
+permutest(dispersion_test_mother,permutations = permute::how(nperm = 999, blocks = metadata_mother$Pair))
+tukey_disp <- TukeyHSD(dispersion_test_mother)
+print(tukey_disp)
+########### permanova#####
+# Run PERMANOVA with Months as the grouping factor for baby
+set.seed(123)
+adonis_result_baby <- adonis2(dist_matrix_baby ~ Months, data = metadata_baby, permutations = 999,strata = metadata_baby$Pair)
+print(adonis_result_baby)
+library(pairwiseAdonis)
+set.seed(123)
+pairwise_result <- pairwise.adonis2(dist_matrix_baby ~ Months, data = metadata_baby, nperm = 999,strata ="Pair")
+print(pairwise_result)
+#For p.value adjustment FDR corrections Extract all pairwise results (excluding $parent_call and $p.adjusted)
+results_list <- pairwise_result[!names(pairwise_result) %in% c("parent_call", "p.adjusted")]
+# Extract p-values and comparisons
+pair_names <- names(results_list)
+pvals <- sapply(results_list, function(x) x["Model", "Pr(>F)"])
+#Apply FDR correction
+pvals_fdr <- p.adjust(pvals, method = "fdr")
+#Combine into a data frame
+pairwise_df <- data.frame(
+  Comparison = pair_names,
+  p.value = pvals,
+  p.adjusted = pvals_fdr,
+  row.names = NULL
+)
+# View result
+print(pairwise_df)
+
+library(dplyr)
+library(purrr)
+library(tibble)
+
+# Identify the pairwise result elements
+result_names <- names(pairwise_result)
+result_names <- result_names[grepl("_vs_", result_names)]
+
+pairwise_full_table <- map_dfr(
+  result_names,
+  function(comparison) {
+    
+    # PERMANOVA table for this comparison
+    result_table <- as.data.frame(
+      pairwise_result[[comparison]]
+    )
+    
+    # First row contains the month effect
+    result_row <- result_table[1, , drop = FALSE]
+    
+    # Obtain the two compared months
+    compared_months <- strsplit(
+      comparison,
+      "_vs_",
+      fixed = TRUE
+    )[[1]]
+    
+    month_1 <- compared_months[1]
+    month_2 <- compared_months[2]
+    
+    comparison_metadata <- metadata_baby %>%
+      filter(as.character(Months) %in% compared_months)
+    
+    # Number of infants sampled at both months
+    n_infants_with_both <- comparison_metadata %>%
+      distinct(Pair, Months) %>%
+      dplyr::count(Pair, name = "N_months") %>%
+      dplyr::summarise(
+        N = sum(N_months == 2)
+      ) %>%
+      pull(N)
+    
+    tibble(
+      Comparison = paste(month_1, "vs", month_2),
+      
+      Month_1 = month_1,
+      Month_2 = month_2,
+      
+      N_samples_month_1 =
+        sum(as.character(comparison_metadata$Months) == month_1),
+      
+      N_samples_month_2 =
+        sum(as.character(comparison_metadata$Months) == month_2),
+      
+      N_infants_month_1 =
+        n_distinct(
+          comparison_metadata$Pair[
+            as.character(comparison_metadata$Months) == month_1
+          ]
+        ),
+      
+      N_infants_month_2 =
+        n_distinct(
+          comparison_metadata$Pair[
+            as.character(comparison_metadata$Months) == month_2
+          ]
+        ),
+      
+      N_infants_with_both = n_infants_with_both,
+      
+      Df = as.numeric(result_row$Df),
+      Sum_of_squares = as.numeric(result_row$SumOfSqs),
+      R2 = as.numeric(result_row$R2),
+      Pseudo_F = as.numeric(result_row$F),
+      P_raw = as.numeric(result_row$`Pr(>F)`)
+    )
+  }
+) %>%
+  mutate(
+    P_FDR = p.adjust(P_raw, method = "BH"),
+    FDR_significant = P_FDR < 0.05
+  )
+
+pairwise_full_table
+write.table(
+  pairwise_full_table,
+  "Supplementary_Fig3_infant_pairwise_PERMANOVA.tsv",
+  sep = "\t",
+  quote = FALSE,
+  row.names = FALSE
+)
+
+################################################################
+# Run PERMANOVA with Months as the grouping factor for Mothers
+set.seed(123)
+adonis_result_mother <- adonis2(dist_matrix_mother ~ Months, data = metadata_mother, permutations = 999,strata = metadata_mother$Pair)
+print(adonis_result_mother)
+set.seed(123)
+pairwise_result_mother <- pairwise.adonis2(dist_matrix_mother ~ Months, data = metadata_mother, nperm = 999,strata ="Pair")
+print(pairwise_result_mother)#
+
+#For p.value adjustment FDR corrections Extract all pairwise results (excluding $parent_call and $p.adjusted)
+results_list <- pairwise_result_mother[!names(pairwise_result_mother) %in% c("parent_call", "p.adjusted")]
+# Extract p-values and comparisons
+pair_names <- names(results_list)
+pvals <- sapply(results_list, function(x) x["Model", "Pr(>F)"])
+#Apply FDR correction
+pvals_fdr <- p.adjust(pvals, method = "fdr")
+#Combine into a data frame
+pairwise_df <- data.frame(
+  Comparison = pair_names,
+  p.value = pvals,
+  p.adjusted = pvals_fdr,
+  row.names = NULL
+)
+# View result
+print(pairwise_df)
+
+library(dplyr)
+library(purrr)
+library(tibble)
+
+# Identify the pairwise result elements
+result_names <- names(pairwise_result_mother)
+result_names <- result_names[grepl("_vs_", result_names)]
+
+pairwise_full_table <- map_dfr(
+  result_names,
+  function(comparison) {
+    
+    # PERMANOVA table for this comparison
+    result_table <- as.data.frame(
+      pairwise_result_mother[[comparison]]
+    )
+    
+    # First row contains the month effect
+    result_row <- result_table[1, , drop = FALSE]
+    
+    # Obtain the two compared months
+    compared_months <- strsplit(
+      comparison,
+      "_vs_",
+      fixed = TRUE
+    )[[1]]
+    
+    month_1 <- compared_months[1]
+    month_2 <- compared_months[2]
+    
+    comparison_metadata <- metadata_mother %>%
+      filter(as.character(Months) %in% compared_months)
+    
+    # Number of infants sampled at both months
+    n_mother_with_both <- comparison_metadata %>%
+      distinct(Pair, Months) %>%
+      dplyr::count(Pair, name = "N_months") %>%
+      dplyr::summarise(
+        N = sum(N_months == 2)
+      ) %>%
+      pull(N)
+    
+    tibble(
+      Comparison = paste(month_1, "vs", month_2),
+      
+      Month_1 = month_1,
+      Month_2 = month_2,
+      
+      N_samples_month_1 =
+        sum(as.character(comparison_metadata$Months) == month_1),
+      
+      N_samples_month_2 =
+        sum(as.character(comparison_metadata$Months) == month_2),
+      
+      N_mother_month_1 =
+        n_distinct(
+          comparison_metadata$Pair[
+            as.character(comparison_metadata$Months) == month_1
+          ]
+        ),
+      
+      N_mother_month_2 =
+        n_distinct(
+          comparison_metadata$Pair[
+            as.character(comparison_metadata$Months) == month_2
+          ]
+        ),
+      
+      N_mother_with_both = n_mother_with_both,
+      
+      Df = as.numeric(result_row$Df),
+      Sum_of_squares = as.numeric(result_row$SumOfSqs),
+      R2 = as.numeric(result_row$R2),
+      Pseudo_F = as.numeric(result_row$F),
+      P_raw = as.numeric(result_row$`Pr(>F)`)
+    )
+  }
+) %>%
+  mutate(
+    P_FDR = p.adjust(P_raw, method = "BH"),
+    FDR_significant = P_FDR < 0.05
+  )
+
+pairwise_full_table
+write.table(
+  pairwise_full_table,
+  "Supplementary_Fig3_mother_pairwise_PERMANOVA.tsv",
+  sep = "\t",
+  quote = FALSE,
+  row.names = FALSE
+)
 
 ##############################
 library(viridis)
@@ -228,7 +2250,7 @@ library(viridis)
 library(ggnewscale)
 
 ## 1 ─ palettes & shapes -------------------------------------------------------
-month_levels   <- c("T2","T3","B","W1","W3","M4")
+month_levels   <- c("T2","T3","B","W1","W3","M4")#T1 had 2 samples ignored
 purple_palette <- setNames(
   colorRampPalette(c("steelblue","mediumpurple","orchid4"))(length(month_levels)),
   month_levels
@@ -256,9 +2278,9 @@ sample_data(moms)$Months <- factor(sample_data(moms)$Months, levels = month_leve
 
 ## attach the variable outline width
 sample_data(moms)$MonthStroke <- month_stroke[ sample_data(moms)$Months ]
-ord_nmds <- ordinate(moms, method = "NMDS", distance = "bray")
+ord_nmds_mother <- ordinate(moms, method = "NMDS", distance = "bray")
 ## 3 ─ plot -------------------------------------------------------------------
-fig2D <- plot_ordination(moms, ord_nmds, shape = "Months") +
+fig2D <- plot_ordination(moms, ord_nmds_mother, shape = "Months") +
   # points: fill/shape = Months, outline colour = Pair, stroke varies
   geom_point(
     aes(fill = Pair, colour = Pair, stroke = MonthStroke),
@@ -312,7 +2334,7 @@ fig2D <- plot_ordination(moms, ord_nmds, shape = "Months") +
 print(fig2D)
 
 #############################################################################################
-PEARL_baby <- subset_samples(PEARL, Type == "Baby"  & !Months =="W3") # Just 2 samples in W3
+PEARL_baby <- subset_samples(PEARL, Type == "Baby" & !Months =="W3") # Just 2 samples in W3
 PEARL_baby <- prune_samples(sample_sums(PEARL_baby) > 0, PEARL_baby)
 PEARL_baby <- prune_taxa(taxa_sums(PEARL_baby) > 0, PEARL_baby)
 dist_matrix_baby <- phyloseq::distance(PEARL_baby, method = "bray")
@@ -330,7 +2352,7 @@ disp_df <- data.frame(
   Distance = dispersion_test_baby$distances,
   Month = dispersion_test_baby$group
   )
-month_levels <- c( "M4", "M8", "M12", "M16", "M20", "M24")
+month_levels <- c("M4", "M8", "M12", "M16", "M20", "M24")
 disp_df$Month <- factor(disp_df$Month, levels = month_levels)
 
 fig2E <- ggplot(disp_df, aes(x = Month, y = Distance)) +
@@ -340,7 +2362,7 @@ theme_minimal(base_size = 14) +
   labs(
     title = "Beta Diversity Dispersion Across Months (Baby Samples)",
     x = "Month",
-    y = "Distance to Centroid (Bray-Curtis)"
+    y = "Distance to spatial median (Bray-Curtis)"
     )
 #############################################################################################
 PEARL_mother <- subset_samples(PEARL, Type == "Mother" & !Months=="T1") # T1 has just 2 samples 
@@ -378,111 +2400,22 @@ fig2F<- ggplot(dispersion_df, aes(x = Month, y = DistanceToCentroid)) +
   labs(
    title = "Beta Diversity Dispersion (PERMDISP) - Mothers",
    x = "Month",
-   y = "Distance to Centroid (Bray-Curtis)"
+   y = "Distance to spatial median (Bray-Curtis)"
   )
-#########################################################################################
-#ASSOCIATED STATISTICS
-###############Alpha diversity GLMM and LMM as the data is not in complete blocks,longitudinal and skewed. Repeated measures test wont work (Friedmann)################################
-samples_df_richness$Months <- factor(samples_df_richness$Months, levels = time_order)
-samples_df_richness$Pair   <- factor(samples_df_richness$Pair)
-samples_df_richness$Type   <- factor(samples_df_richness$Type)  # Baby / Mother
-library(glmmTMB)
-baby_data <- subset(samples_df_richness, Type == "Baby")
-model_obs_baby <- glmmTMB(
-  Observed ~ Months + (1 | Pair),
-  family = nbinom2,
-  data = baby_data
-)
-summary(model_obs_baby)
-library(car)
-anova(model_obs_baby, type="II")
-drop1(model_obs_baby, test="Chisq")
 
-library(lme4)
-library(lmerTest)
 
-model_shannon_baby <- lmer(
-  Shannon ~ Months + (1 | Pair),
-  data = baby_data
-)
 
-anova(model_shannon_baby)
-summary(model_shannon_baby)
-###########################################################
-
-mother_data <- subset(samples_df_richness, Type == "Mother")
-model_obs_mother <- glmmTMB(
-  Observed ~ Months + (1 | Pair),
-  family = nbinom2,
-  data = mother_data
-)
-
-summary(model_obs_mother)
-anova(model_obs_mother)
-
-model_shannon_mother <- lmer(
-  Shannon ~ Months + (1 | Pair),
-  data = mother_data
-)
-
-anova(model_shannon_mother)
-summary(model_shannon_mother)
-
-library(emmeans)
-
-# For infant richness
-emm <- emmeans(model_obs_baby, pairwise ~ Months, type = "response")
-emm$contrasts  # All pairwise comparisons
 ###############################################################################################################################################
-#Betadiversity dispersion test
-dispersion_test_baby <- betadisper(dist_matrix_baby, metadata_baby$Months)
-permutest(dispersion_test_baby)
-tukey_disp <- TukeyHSD(dispersion_test_baby)
-print(tukey_disp)
-dispersion_test_mother <- betadisper(dist_matrix_mother, metadata_mother$Months)
-permutest(dispersion_test_mother)
-tukey_disp <- TukeyHSD(dispersion_test_mother)
-print(tukey_disp)
-########### permanova#####
-# Run PERMANOVA with Months as the grouping factor for baby
-adonis_result_baby <- adonis2(dist_matrix_baby ~ Months, data = metadata_baby, permutations = 999)
-print(adonis_result_baby)
-library(pairwiseAdonis)
-pairwise_result <- pairwise.adonis2(dist_matrix_baby ~ Months, data = metadata_baby, permutations = 999)
-print(pairwise_result)
-#For p.value adjustment FDR corrections Extract all pairwise results (excluding $parent_call and $p.adjusted)
-results_list <- pairwise_result[!names(pairwise_result) %in% c("parent_call", "p.adjusted")]
-# Extract p-values and comparisons
-pair_names <- names(results_list)
-pvals <- sapply(results_list, function(x) x["Model", "Pr(>F)"])
-#Apply FDR correction
-pvals_fdr <- p.adjust(pvals, method = "fdr")
-#Combine into a data frame
-pairwise_df <- data.frame(
-  Comparison = pair_names,
-  p.value = pvals,
-  p.adjusted = pvals_fdr,
-  row.names = NULL
-  )
-# View result
-print(pairwise_df)
-# Run PERMANOVA with Months as the grouping factor for Mothers
-adonis_result_mother <- adonis2(dist_matrix_mother ~ Months, data = metadata_mother, permutations = 999)
-print(adonis_result_mother)
-pairwise_result_mother <- pairwise.adonis2(dist_matrix_mother ~ Months, data = metadata_mother, permutations = 999)
-print(pairwise_result_mother)#No significant p-values seen here, so p.val adj not required
-
-
 
 #######################################################################################################
-ibrary(viridis)
+library(viridis)
 library(phyloseq)
 otu_long <- psmelt(PEARL)
 # Verify structure
 print(head(otu_long))
 
 bubble_data <- otu_long %>%
-  group_by(vOTU, Months, GN_Realm, Pair, Type) %>%
+  group_by(OTU, Months, GN_Realm, Pair, Type) %>%
   summarise_at(vars(Abundance), list(~sum(., na.rm = TRUE))) %>%
   ungroup()
 ########################################################SUPPLEMENTARY FIG -4 EARLY HOSTS###############
@@ -498,21 +2431,14 @@ early_months <- c("W3","M4")
 month_order  <- c("T1","T2","T3","B","W1","W3","M4","M8","M12","M16","M20","M24")
 
 # -----------------------------
-# HOST MAP
+# HOST MAP read_excel("~/PEARL_Nature_Micro_Submission/Supplementary_tables.xlsx",, sheet = "S2-Taxonomy")
 # -----------------------------
-recent_UHGV_ammended_taxonomy<- read.csv(file.choose(),header=TRUE)
-recent_UHGV_ammended_taxonomy$genome_id <- fix_contig(recent_UHGV_ammended_taxonomy$genome_id)
-
-recent_UHGV_clean_host <- left_join(
-  recent_UHGV_ammended_taxonomy,
-  votu_host_clean,
-  by = c("genome_id" = "contig_fix")
-)
+recent_UHGV_ammended_taxonomy <- read_excel("~/PEARL_Nature_Micro_Submission/Supplementary_tables.xlsx",, sheet = "S2-Taxonomy")
 
 host_map <- as.data.frame(recent_UHGV_ammended_taxonomy) %>%
   mutate(
     vOTU = genome_id,
-    Host_Label = coalesce(iPHOP_host, ICTV_Broad_Host_Domain)#For figure purpose used genus level info, where not available MAG derived genus level info used, and if thats not available, ICTV broad host is used.
+    Host_Label = coalesce(Final_Host_Family, ICTV_Broad_Host_Domain)#For figure purpose used genus level info, where not available MAG derived genus level info used, and if thats not available, ICTV broad host is used.
   ) %>%
   select(vOTU, Host_Label)
 
@@ -571,7 +2497,7 @@ ggplot(plot_df, aes(x = Months, y = Host_Label, fill = unique_vOTUs)) +
     axis.text.y = element_text(face = "italic")  # italic labels
   )
 
-###################To put in paper, how many early vOTUs and hoe many hosts ?
+###################To put in paper, how many early vOTUs and how many hosts ?
 library(dplyr)
 library(stringr)
 
@@ -584,11 +2510,11 @@ month_order  <- c("T1","T2","T3","B","W1","W3","M4","M8","M12","M16","M20","M24"
 # -----------------------------
 # HOST MAP (ensure 1 row per vOTU)
 # -----------------------------
-# recent_UHGV_clean_host must already exist; if not, build it as you did earlier
+
 host_map <- as.data.frame(recent_UHGV_ammended_taxonomy) %>%
   mutate(
     vOTU       = genome_id,
-    Host_Label = coalesce(iPHOP_host, ICTV_Broad_Host_Domain)#Iphop family level prediction is most reliable, where iphop prediction not available Broad host domain is used
+    Host_Label = coalesce(Final_Host_Family, ICTV_Broad_Host_Domain)#Iphop family level prediction is most reliable, where iphop prediction not available Broad host domain is used
   ) %>%
   select(vOTU, Host_Label) %>%
   distinct(vOTU, .keep_all = TRUE)
@@ -773,12 +2699,12 @@ library(stringr)
 # Month ordering
 month_order <- c( "W3", "M4", "M8", "M12", "M16", "M20", "M24")
 #W3_baby_samples <- pers_df_all_with_type %>% filter(HostType=="Baby", Months =="W3")
-# Step 1: Prepare persistent vOTUs from pers_df_all given in Fig4.R
+# Prepare persistent vOTUs from pers_df_all given in Fig4.R
 baby_df <- bubble_data %>%
   filter(Abundance > 0, Type == "Baby") %>%
   distinct(Pair, OTU, Months)
 
-# Step 2: Add taxonomy
+# Add taxonomy
 recent_UHGV_ammended_taxonomy<-read.csv(file.choose(),header=TRUE)#Supplementary table 2
 
 
@@ -791,8 +2717,8 @@ baby_df <- baby_df %>%
   left_join(tax_data,
             by = c("contig_fix"="genome_id")) %>%
   mutate(
-    Host_Genus_final  = coalesce(Final_Host_Genus, ICTV_Broad_Host_Domain),
-    Host_Phylum_final = coalesce(Host_Phylum, ICTV_Broad_Host_Domain)
+    Host_Genus_final  = coalesce(Final_Host_Genus, ICTV_Broad_Host_Domain)
+    #Host_Phylum_final = coalesce(Host_Phylum, ICTV_Broad_Host_Domain)
   ) %>%
   filter(!is.na(Family_Cluster_id), !is.na(Months)) %>%
   mutate(Months = factor(trimws(Months), levels = month_order))
@@ -801,7 +2727,7 @@ library(dplyr)
 library(ggplot2)
 library(stringr)
 
-# --- Step 3: First detection month per Family_Cluster_id ---
+# ---First detection month per Family_Cluster_id ---
 cluster_summary <- baby_df %>%
   group_by(Family_Cluster_id) %>%
   summarise_at(
@@ -811,7 +2737,7 @@ cluster_summary <- baby_df %>%
   ungroup()
 names(cluster_summary)[2] <- "first_month"
 
-# --- Step 4: Host lookup ---
+# --Host lookup ---
 host_lookup <- baby_df %>%
   group_by(Family_Cluster_id) %>%
   summarise_at(
@@ -821,7 +2747,7 @@ host_lookup <- baby_df %>%
   ungroup()
 names(host_lookup)[2] <- "host_families"
 
-# --- Step 5: Join + collapse bare "Cluster###" into one group ---
+# --- Join + collapse bare "Cluster###" into one group ---
 cluster_summary <- cluster_summary %>%
   left_join(host_lookup, by = "Family_Cluster_id") %>%
   mutate(
@@ -843,9 +2769,9 @@ month_totals <- cluster_summary %>%
   group_by(first_month) %>%
   summarise_at(vars(Count), sum) %>%
   ungroup() %>%
-  rename(Total = Count)
+  mutate(Total = Count)
 
-# --- Step 6: Plot ---
+# --- Plot ---
 ggplot(cluster_summary, aes(x = first_month, y = Count)) +
   geom_col(color = "black", fill = "gray90") +
   geom_text(
@@ -876,42 +2802,47 @@ ggplot(cluster_summary, aes(x = first_month, y = Count)) +
 library(dplyr)
 library(ggplot2)
 library(stringr)
-# optional (makes labels avoid overlap more nicely)
+
 suppressWarnings({ library(ggrepel) })
 
-# 1) First detection month per Family_Cluster_id
+# First detection month per Family_Cluster_id
 first_appear <- baby_df %>%
   mutate(Months = factor(Months, levels = month_order)) %>%
   filter(!is.na(Family_Cluster_id), !is.na(Months)) %>%
   group_by(Family_Cluster_id) %>%
-  summarise(first_month = levels(Months)[min(as.numeric(Months))], .groups = "drop") %>%
+  summarise_at(
+    vars(Months),
+    ~ levels(.)[min(as.numeric(.))]
+  ) %>%
+  mutate(first_month = Months) %>%
+  ungroup()%>%
   mutate(first_month = factor(first_month, levels = month_order))
 
-# 2) Collapse plain "Cluster###" (no parentheses) into "Other Clusters"; keep everything else
+# Collapse plain "Cluster###" (no parentheses) into "Other Clusters"; keep everything else
 first_appear <- first_appear %>%
   mutate(Display_ID = ifelse(str_detect(Family_Cluster_id, "^Cluster\\d+$"),
                              "Other Clusters", as.character(Family_Cluster_id)))
 
-# 3) Split labels: we will *list* only the named/annotated ones; count "Other Clusters"
+# Split labels: we will *list* only the named/annotated ones; count "Other Clusters"
 labels_df <- first_appear %>%
   filter(Display_ID != "Other Clusters")
 
 other_counts <- first_appear %>%
   filter(Display_ID == "Other Clusters") %>%
-  count(first_month, name = "other_n")
+  dplyr::count(first_month, name = "other_n")
 
-# 4) For each month, give each label a simple vertical rank so they don’t overlap
+# For each month, give each label a simple vertical rank so they don’t overlap
 labels_ranked <- labels_df %>%
   arrange(first_month, Display_ID) %>%
   group_by(first_month) %>%
   mutate(rank = row_number()) %>%
   ungroup()
 
-# 5) Per-month totals to print above the month
+# Per-month totals to print above the month
 month_totals <- first_appear %>%
   count(first_month, name = "Total")
 
-# 6) Plot: a clean first-appearance “timeline”
+# Plot: a clean first-appearance “timeline”
 p <- ggplot() +
   # light baseline row so months read like a strip
   geom_hline(yintercept = 0, color = "grey90") +
@@ -1104,3 +3035,390 @@ ggplot(diss_df, aes(x = Relationship, y = Similarity, fill = Relationship)) +
   theme_classic(base_size = 14) +
   ylab("Bray–Curtis similarity (log scale)") +
   xlab("")
+
+
+
+###########################Fig3_FULL PANEL
+library(ggplot2)
+library(patchwork)
+library(grid)
+
+###############################################################################
+# HELPER FUNCTIONS
+###############################################################################
+
+# Remove "n =" from sample-size labels while retaining the number
+remove_n_prefix <- function(plot_object) {
+  
+  for (i in seq_along(plot_object$layers)) {
+    
+    current_layer <- plot_object$layers[[i]]
+    
+    if (
+      inherits(current_layer$geom, "GeomText") ||
+      inherits(current_layer$geom, "GeomLabel")
+    ) {
+      
+      layer_data <- current_layer$data
+      
+      if (is.data.frame(layer_data)) {
+        
+        possible_label_columns <- c(
+          "Label",
+          "label",
+          "Sample_label",
+          "N_label"
+        )
+        
+        label_columns <- intersect(
+          possible_label_columns,
+          names(layer_data)
+        )
+        
+        for (label_column in label_columns) {
+          
+          layer_data[[label_column]] <- sub(
+            "^n\\s*=\\s*",
+            "",
+            as.character(layer_data[[label_column]])
+          )
+        }
+        
+        plot_object$layers[[i]]$data <- layer_data
+        plot_object$layers[[i]]$aes_params$size <- 2.2
+      }
+    }
+  }
+  
+  plot_object
+}
+
+
+# Reduce point size in NMDS panels
+reduce_nmds_point_size <- function(
+    plot_object,
+    point_size = 1.25,
+    point_stroke = 0.25
+) {
+  
+  for (i in seq_along(plot_object$layers)) {
+    
+    if (
+      inherits(
+        plot_object$layers[[i]]$geom,
+        "GeomPoint"
+      )
+    ) {
+      
+      plot_object$layers[[i]]$aes_params$size <-
+        point_size
+      
+      plot_object$layers[[i]]$aes_params$stroke <-
+        point_stroke
+    }
+  }
+  
+  plot_object
+}
+
+
+###############################################################################
+# PANEL A: ALPHA DIVERSITY
+###############################################################################
+
+fig3A_panel <- remove_n_prefix(fig3A2) +
+  theme_minimal(base_size = 7) +
+  theme(
+    # Light grid consistent with the other panels
+    panel.grid.major = element_line(
+      colour = "grey88",
+      linewidth = 0.25
+    ),
+    
+    panel.grid.minor = element_blank(),
+    
+    plot.title = element_text(
+      size = 8,
+      face = "bold",
+      hjust = 0.5
+    ),
+    
+    strip.text = element_text(
+      size = 6.5,
+      face = "bold"
+    ),
+    
+    axis.title = element_text(size = 6.5),
+    
+    axis.text.x = element_text(
+      size = 5.3,
+      angle = 45,
+      hjust = 1
+    ),
+    
+    axis.text.y = element_text(size = 5.3),
+    
+    legend.position = "none",
+    
+    plot.margin = margin(
+      t = 3,
+      r = 3,
+      b = 3,
+      l = 3
+    )
+  )
+
+
+###############################################################################
+# COMMON NMDS FORMATTING
+###############################################################################
+
+nmds_theme <- theme_minimal(base_size = 7) +
+  theme(
+    panel.grid.major = element_line(
+      colour = "grey88",
+      linewidth = 0.25
+    ),
+    
+    panel.grid.minor = element_blank(),
+    
+    axis.title = element_text(size = 6.5),
+    
+    axis.text = element_text(size = 5.5),
+    
+    plot.title = element_text(
+      size = 8,
+      face = "bold",
+      hjust = 0.5
+    ),
+    
+    plot.margin = margin(
+      t = 3,
+      r = 3,
+      b = 3,
+      l = 3
+    )
+  )
+
+
+###############################################################################
+# PANEL B: KEEP THE MONTH AND PAIR ID LEGENDS
+###############################################################################
+
+fig2B_panel <- reduce_nmds_point_size(
+  fig2B,
+  point_size = 1.25,
+  point_stroke = 0.25
+) +
+  nmds_theme +
+  guides(
+    shape = guide_legend(
+      title = "Month",
+      nrow = 2,
+      byrow = TRUE,
+      order = 1,
+      override.aes = list(size = 2.2)
+    ),
+    
+    colour = guide_legend(
+      title = "Pair ID",
+      nrow = 2,
+      byrow = TRUE,
+      order = 2,
+      override.aes = list(size = 2.2)
+    ),
+    
+    # Remove any additional fill legend
+    fill = "none"
+  ) +
+  theme(
+    legend.position = "bottom",
+    
+    legend.title = element_text(
+      size = 6.5,
+      face = "bold"
+    ),
+    
+    legend.text = element_text(size = 5.5),
+    
+    legend.key.size = grid::unit(
+      0.3,
+      "cm"
+    ),
+    
+    legend.spacing.x = grid::unit(
+      0.07,
+      "cm"
+    ),
+    
+    legend.spacing.y = grid::unit(
+      0.02,
+      "cm"
+    ),
+    
+    legend.margin = margin(
+      t = 1,
+      r = 1,
+      b = 1,
+      l = 1
+    )
+  )
+
+
+###############################################################################
+# PANELS C AND D: NMDS WITHOUT ADDITIONAL LEGENDS
+###############################################################################
+
+fig2C_panel <- reduce_nmds_point_size(
+  fig2C,
+  point_size = 1.25,
+  point_stroke = 0.25
+) +
+  nmds_theme +
+  theme(
+    legend.position = "none"
+  )
+
+
+fig2D_panel <- reduce_nmds_point_size(
+  fig2D,
+  point_size = 1.25,
+  point_stroke = 0.25
+) +
+  nmds_theme +
+  theme(
+    legend.position = "none"
+  )
+
+
+###############################################################################
+# PANELS E AND F: BETA DISPERSION
+###############################################################################
+
+dispersion_theme <- theme_minimal(base_size = 7) +
+  theme(
+    panel.grid.major = element_line(
+      colour = "grey88",
+      linewidth = 0.25
+    ),
+    
+    panel.grid.minor = element_blank(),
+    
+    plot.title = element_text(
+      size = 8,
+      face = "bold",
+      hjust = 0.5
+    ),
+    
+    axis.title.x = element_text(
+      size = 6.5,
+      face = "bold"
+    ),
+    
+    axis.title.y = element_text(size = 6),
+    
+    axis.text.x = element_text(size = 5.5),
+    
+    axis.text.y = element_text(size = 5.5),
+    
+    legend.position = "none",
+    
+    plot.margin = margin(
+      t = 3,
+      r = 3,
+      b = 3,
+      l = 4
+    )
+  )
+
+
+fig2E_panel <- fig2E +
+  labs(
+    title = "Infant beta dispersion",
+    x = "Month",
+    y = "Distance to spatial median"
+  ) +
+  dispersion_theme
+
+
+fig2F_panel <- fig2F +
+  labs(
+    title = "Maternal beta dispersion",
+    x = "Month",
+    y = "Distance to spatial median"
+  ) +
+  dispersion_theme
+
+
+###############################################################################
+# COMBINE THE SIX PANELS
+###############################################################################
+
+# G is a dedicated area for the two collected legends
+figure_design <- "
+AB
+CD
+EF
+GG
+"
+
+Fig3_final <- (
+  fig3A_panel +
+    fig2B_panel +
+    fig2C_panel +
+    fig2D_panel +
+    fig2E_panel +
+    fig2F_panel +
+    guide_area()
+) +
+  plot_layout(
+    design = figure_design,
+    guides = "collect",
+    
+    # Slightly more space for the alpha-diversity panel
+    widths = c(1.08, 0.92),
+    
+    # Final row is reserved for the legends
+    heights = c(1.05, 1, 1, 0.42)
+  ) +
+  plot_annotation(
+    tag_levels = "A",
+    
+    theme = theme(
+      plot.tag = element_text(
+        size = 9,
+        face = "bold"
+      ),
+      
+      # Keeps E and F away from their y-axis titles
+      plot.tag.position = c(
+        0.01,
+        0.99
+      )
+    )
+  )
+
+
+###############################################################################
+# DISPLAY AND SAVE
+###############################################################################
+
+print(Fig3_final)
+
+ggsave(
+  filename = "Fig3_final_revised.pdf",
+  plot = Fig3_final,
+  width = 6,
+  height = 8.6,
+  units = "in",
+  device = cairo_pdf
+)
+
+ggsave(
+  filename = "Fig3_final_revised.png",
+  plot = Fig3_final,
+  width = 8.1,
+  height = 8.6,
+  units = "in",
+  dpi = 400
+)
