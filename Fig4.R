@@ -1,6 +1,7 @@
 ####FIGURE4########################################
 #bubble data from figure3.R
 #Defining persistence as below.
+
 process_pair <- function(pair_id, bubble_data) {
   pair_data <- bubble_data %>% filter(Pair == pair_id)
   
@@ -25,12 +26,12 @@ process_pair <- function(pair_id, bubble_data) {
       )
     
     n_samples <- df_filtered %>%
-      summarise(n = n_distinct(TimeGroup)) %>%
+      dplyr::summarise(n = n_distinct(TimeGroup)) %>%
       pull(n)
     
     df_filtered %>%
       group_by(OTU) %>%
-      summarise(n_timepoints = n_distinct(TimeGroup), .groups = "drop") %>%
+      dplyr::summarise(n_timepoints = n_distinct(TimeGroup), .groups = "drop") %>%
       mutate(Persistent = n_timepoints >= ceiling(n_samples / 2)) # vOTU present atleast in 50% of time points collected
   }
   
@@ -73,7 +74,8 @@ process_pair <- function(pair_id, bubble_data) {
   
   return(pers_df)
 }
-all_pairs <- unique(bubble_data$Pair)
+all_pairs <- unique(bubble_data$Pair[bubble_data$Pair != "Blank"])
+
 # Remove pairs where only one baby sample was available, so persistence definition is not possible.
 pers_df_all <- purrr::map_dfr(setdiff(unique(bubble_data$Pair), c("G", "M")), 
                               ~process_pair(.x, bubble_data))
@@ -116,7 +118,7 @@ df_base <- pers_df_all %>%
 
 # 3. Count plot
 plot_count <- df_base %>%
-  count(Pair, Interpretation, pattern, name = "count") %>%
+  dplyr::count(Pair, Interpretation, pattern, name = "count") %>%
   mutate(pattern_alpha = ifelse(pattern == "circle", 1, 0)) %>%
   ggplot(aes(x = Pair, y = count, fill = Interpretation, pattern = pattern)) +
   geom_bar_pattern(
@@ -140,7 +142,7 @@ plot_count <- df_base %>%
   )
 # 4. Proportion plot
 plot_prop <- df_base %>%
-  count(Pair, Interpretation, pattern, name = "count") %>%
+  dplyr::count(Pair, Interpretation, pattern, name = "count") %>%
   group_by(Pair) %>%
   mutate(
     prop = count / sum(count),
@@ -186,7 +188,7 @@ library(tidyr)
 library(ggplot2)
 
 
-# Step 1: Prepare data using summarise_at with Baby exclusions
+# Step 1: Prepare data with Baby exclusions
 test_df <- pers_df_all %>%
   filter(Interpretation %in% c(
     "Persistent Unique to Baby", "Transient Unique to Baby",
@@ -196,7 +198,7 @@ test_df <- pers_df_all %>%
     Host = ifelse(grepl("Baby", Interpretation), "Baby", "Mother"),
     Persistence = ifelse(grepl("Persistent", Interpretation), "Persistent", "Transient")
   ) %>%
-  filter(!(Pair %in% c("K", "I") & Host == "Baby")) %>%  # Exclude only Baby from K and I
+  filter(!(Pair %in% c("I", "K") & Host == "Baby")) %>%  # Exclude samples from I and K 
   distinct(Pair, OTU, Host, Persistence) %>%
   group_by(Pair, Host, Persistence) %>%
   summarise_at(vars(OTU), funs(vOTU_count = n())) %>%
@@ -212,7 +214,8 @@ ggplot(test_df, aes(x = Persistence, y = vOTU_count, fill = Host)) +
   theme_minimal()
 #########################Stats
 baby_df <- test_df %>% filter(Host == "Baby") %>%
-  pivot_wider(names_from = Persistence, values_from = vOTU_count)
+filter(!(Pair %in% c("I", "K"))) %>% 
+pivot_wider(names_from = Persistence, values_from = vOTU_count)
 mother_df <- test_df %>% filter(Host == "Mother") %>%
   pivot_wider(names_from = Persistence, values_from = vOTU_count)
 
@@ -228,7 +231,7 @@ library(ggplot2)
 #----- 1. summary stats -------------------------------------------------
 baby_stats <- test_df %>%                       # start from the long table
   filter(Host == "Baby") %>%                    # only infant samples
-  filter(!(Pair %in% c("K", "I"))) %>%    # drop two Baby pairs
+  filter(!(Pair %in% c("I", "K"))) %>%    # drop two samples Baby pairs as the persistence/transience is based on just 2 samples here which might inflate/deflate the status
   group_by(Persistence) %>%                     # Persistent / Transient
   summarise_at(vars(vOTU_count),                # <<<   summarise_at!
                list(median = ~median(., na.rm = TRUE),
@@ -251,8 +254,8 @@ strongly_shared_df <- pers_df_all %>%
 unique(pers_df_all$Subclass)
 recent_UHGV_ammended_taxonomy$genome_id <- fix_contig(recent_UHGV_ammended_taxonomy$genome_id)
 tax_data <- as.data.frame(recent_UHGV_ammended_taxonomy) %>% mutate(
-  Final_Host_Genus  = coalesce(Final_Host_Genus, ICTV_Broad_Host_Domain),
-  Host_Phylum_final = coalesce(Host_Phylum,ICTV_Broad_Host_Domain)
+  Final_Host_Genus  = coalesce(Final_Host_Genus, ICTV_Broad_Host_Domain)
+  #Host_Phylum_final = coalesce(Host_Phylum,ICTV_Broad_Host_Domain)
 )
 
 # ============================
@@ -298,7 +301,7 @@ persistent_vOTUs_host <- persistent_vOTUs_host %>%
   left_join(collapsed_families, by = "Family_Cluster_id") %>%
   mutate(
     ClusterID = Family_Cluster_id,
-    #Pair = gsub("^E0", "", Pair),
+    Pair = gsub("^E0", "", Pair),
     Months = factor(Months, levels = c("T1", "T2", "T3", "B", "W1", "W3", 
                                        "M4", "M8", "M12", "M16", "M20", "M24")),
     Type = factor(Type, levels = c("Mother", "Baby", "Pairs"), ordered = TRUE),
@@ -319,10 +322,10 @@ pair_dot_data$Type <- factor(
 
 # Colors for pairs
 pair_colors <- c(
-  "A" = "red", "B" = "#377EB8", "C" = "#4DAF4A", "D" = "#984EA3", 
-  "E" = "#FF7F00", "F" = "#FFFF33", "G" = "darkblue", "H" = "black", 
-  "I" = "#F781BF", "J" = "blue", "K" = "red4", "L" = "green", 
-  "M" = "magenta", "N" = "cyan", "O" = "steelblue4"
+  "02" = "red", "03" = "#377EB8", "06" = "#4DAF4A", "09" = "#984EA3", 
+  "10" = "#FF7F00", "12" = "#FFFF33", "13" = "darkblue", "14" = "black", 
+  "15" = "#F781BF", "21" = "blue", "26" = "red4", "27" = "green", 
+  "28" = "magenta", "37" = "cyan", "39" = "steelblue4"
 )
 
 # Final plot (unchanged)
@@ -431,4 +434,53 @@ pair_sharing_summary <- df_base %>%
 pair_sharing_summary
 
 write.csv(pair_sharing_summary, "Pair_Sharing_Summary.csv", row.names = FALSE)
+
+#########################Helper functions for Fig 5 next####################
+
+pers_with_months <- pers_df_all %>% 
+  # join for Baby months
+  left_join(
+    bubble_months %>% filter(Type == "Baby")  %>% 
+      select(Pair, OTU, BabyMonths = Months_present,
+             Baby_n    = n_months),
+    by = c("Pair", "OTU")
+  ) %>% 
+  # join for Mother months
+  left_join(
+    bubble_months %>% filter(Type == "Mother") %>% 
+      select(Pair, OTU, MotherMonths = Months_present,
+             Mother_n    = n_months),
+    by = c("Pair", "OTU")
+  )
+
+# ──> `pers_with_months`
+#     Pair | OTU | … | BabyMonths | Baby_n | MotherMonths | Mother_n
+#
+# For subclasses that are “unique-… in Baby”,   `MotherMonths` will be NA
+# For subclasses that are “unique-… in Mother”, `BabyMonths`   will be NA
+# For shared subclasses you will have entries in both columns.
+
+########################
+#Testcase
+########################
+pers_with_months %>% 
+  filter(OTU == "E002B_10558",
+         Pair == "B") %>% 
+  select(Pair, OTU, Class, Subclass,
+         BabyMonths, MotherMonths)
+PB <- pers_with_months[pers_with_months$Subclass == "Persistent in Both",]
+unique(PB$OTU)#100 which is correct!
+#########################################################################################
+pers_long <- pers_with_months %>% 
+  mutate(contig_fix = str_replace_all(OTU, "\\.", "_")) %>%        # make name format match with the microdiversity contig as I have replaced.with _ while testing the name issue run for metapop
+  pivot_longer(                                    # wide → long
+    cols   = c(BabyMonths, MotherMonths),
+    names_to  = "HostType",
+    values_to = "Months"
+  ) %>% 
+  mutate(
+    HostType = if_else(HostType == "BabyMonths", "Baby", "Mother")
+  ) %>% 
+  filter(!is.na(Months) & Months != "") %>%        # keep only rows that actually occur
+  separate_rows(Months, sep = ";")                 # one month per row
 

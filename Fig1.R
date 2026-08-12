@@ -6,16 +6,18 @@ library(phyloseq)
 library(tidyverse)
 library(phyloseq)
 library(patchwork)
+library(readxl)
 ##################################
-samples_df <- colData # Supplementary table 1
-tax_mat <- vOTUtax #Supplementary table 2
-otu_mat <- as.data.frame(vOTUabundance)#Supplementary table 4
+
+colData <- read_excel("~/PEARL_Nature_Micro_Submission/Supplementary_tables.xlsx",, sheet = "S1-Metadata")
+tax_mat <- read_excel("~/PEARL_Nature_Micro_Submission/Supplementary_tables.xlsx",, sheet = "S2-Taxonomy")#Supplementary table 2S2-Taxonomy
+otu_mat <- read_excel("~/PEARL_Nature_Micro_Submission/Supplementary_tables.xlsx",, sheet = "S4-vOTU_Abundance")#Supplementary table 4
 # Takes first column and passes to rownames
 otu_mat <- otu_mat %>%
-  tibble::column_to_rownames("contig_id") 
+  tibble::column_to_rownames("genome_id") 
 # Data formatting...
 tax_mat <- tax_mat %>% 
-  tibble::column_to_rownames("contig_id")
+  tibble::column_to_rownames("genome_id")
 samples_df <- colData %>% 
   tibble::column_to_rownames("Sample")
 otu_mat <- as.data.frame(otu_mat)
@@ -31,68 +33,7 @@ tax_table_df <- as.data.frame(as.matrix(tax_table(PEARL)))  # Convert to data fr
 tax_table(PEARL) <- tax_table(as.matrix(tax_table_df))  # Convert back to matrix
 
 # === Load sequencing stats ===
-seq_stats_raw <- read_tsv("/seqfu_output.txt", col_types = cols())
-
-seq_stats <- seq_stats_raw %>%
-  filter(str_detect(File, "_R1.fastq.gz$")) %>%
-  mutate(
-    Filename = basename(File),
-    SampleID = str_remove(Filename, "_R1.fastq.gz"),
-    SampleType = if_else(str_detect(SampleID, "^E\\d{3}B(_|$)"), "Baby", "Mother"),
-    PairID = str_extract(SampleID, "^E\\d{3}"),
-    Month = str_extract(SampleID, "(?<=_).+"),
-    SeqCount = as.numeric(`#Seq`)
-  )
-
-# === Load PEARL metadata ===
-sample_metadata_df <- data.frame(sample_data(PEARL))
-sample_metadata_df$SampleID <- rownames(sample_metadata_df)
-
-# Add Pair, Month, clean up fields
-sample_metadata_df <- sample_metadata_df %>%
-  mutate(
-    Pair = gsub("^(E\\d+).*", "\\1", SampleID),
-    Months = gsub(".*_(\\w+)$", "\\1", SampleID),
-    Feeding_type = trimws(Feeding_type),
-    Delivery_mode = as.character(Delivery)
-  )
-
-# Feeding labels
-feeding_labels <- c(
-  "Exclusively_breastfed"     = "Breastfed",
-  "breastfeeding_and_solids"  = "Breastfed + Solids",
-  "Exclusively_formula"       = "Formula",
-  "Formula_and_solids"        = "Formula + Solids",
-  "Solids_only"               = "Solids only",
-  "Not available"             = "Not Available",
-  "Formula_and_Breastfeeding" = "Breastfed + Formula"
-)
-
-# Feeding + Delivery metadata
-feeding_annotations <- sample_metadata_df %>%
-  filter(Type == "Baby", !is.na(Feeding_type)) %>%
-  mutate(
-    Feeding_Label = dplyr::recode(Feeding_type, !!!feeding_labels, .default = "Other")
-  ) %>%
-  select(SampleID, Pair, Months, Feeding_Label, Delivery_mode) %>%
-  distinct()
-
-# === Join metadata ===
-seq_stats <- seq_stats %>%
-  mutate(PairID = as.character(PairID), Month = as.character(Month))
-
-# Join on Baby samples
-seq_stats_baby <- seq_stats %>%
-  filter(SampleType == "Baby") %>%
-  left_join(feeding_annotations, by = c("SampleID"))
-
-# Mother samples
-seq_stats_mother <- seq_stats %>%
-  filter(SampleType == "Mother") %>%
-  mutate(Feeding_Label = NA, Delivery_mode = NA)
-
-# Combine
-seq_stats <- bind_rows(seq_stats_baby, seq_stats_mother)
+seq_stats <- read.csv("~/seqfu_stats.csv")
 
 # Order months
 time_order <- c("T1", "T2", "T3", "B", "W1", "W3", "M4", "M8", "M12", "M16", "M20", "M24")
@@ -178,7 +119,7 @@ deliverymode <- seq_stats %>%
   scale_color_manual(
     name = "Delivery Mode",
     values = c(
-      "Normal delivery" = "dodgerblue",
+      "Vaginal delivery" = "dodgerblue",
       "C- Section" = "firebrick",
       "Emergency C- Section" = "goldenrod",
       "Not available" = "grey50"
@@ -210,41 +151,26 @@ p1
 library(phyloseq)
 library(ggplot2)
 library(dplyr)
-
+# Define realm color palette
+realm_colors <- c("Duplodnaviria" = "#ff1493", "Monodnaviria" = "#9370db", 
+                  "Riboviria" = "#00ced1", "Varidnaviria" = "#000080", "Unclassified" = "#00ff00")
 # Extract vOTU metadata from tax_table
 votu_metadata <- as.data.frame(tax_table(PEARL))
-votu_metadata$phatyp_length <- as.numeric(as.character(votu_metadata$phatyp_length))
-
-vOTUtaxonomy$CV_contig_length == vOTUtaxonomy$phatyp_length
-all(vOTUtaxonomy$CV_contig_length == vOTUtaxonomy$phatyp_length, na.rm = TRUE)
+votu_metadata$phatyp_length <- as.numeric(as.character(votu_metadata$genome_length))
 # Plot length distribution (histogram)
-
 # Compute mean and median
 length_mean <- mean(log10(votu_metadata$phatyp_length), na.rm = TRUE)
 length_median <- median(log10(votu_metadata$phatyp_length), na.rm = TRUE)
-
-# Plot
-p2<- ggplot(votu_metadata, aes(x = log10(phatyp_length))) +
-  geom_histogram(binwidth = 0.01, fill = "black", color = "black") +
-  geom_vline(xintercept = length_mean, color = "blue", linetype = "dotted", size = 1) +
-  geom_vline(xintercept = length_median, color = "red", linetype = "dotted", size = 1) +
-  xlim(3, 6) +
-  labs(
-    x = "log10 vOTU Length in bp",
-    y = "vOTU count"
-  ) +
-  theme_minimal()
-library(dplyr)
 
 realm_means <- votu_metadata %>%
   filter(GN_Realm %in% names(realm_colors), !is.na(phatyp_length)) %>%
   mutate(Length = as.numeric(phatyp_length)) %>%
   group_by(GN_Realm) %>%
-  summarise(
-    log10_mean = log10(mean(Length, na.rm = TRUE)),
-    log10_median = log10(median(Length, na.rm = TRUE)),
-    .groups = "drop"
-  )
+  summarise_at(vars(Length),
+    list(
+    log10_mean = ~log10(mean(., na.rm = TRUE)),
+    log10_median = ~log10(median(., na.rm = TRUE))
+      ))
 p2<- ggplot(votu_metadata, aes(x = log10(phatyp_length))) +
   geom_histogram(binwidth = 0.01, fill = "black", color = "black") +
   # Add one vline per realm
@@ -266,26 +192,14 @@ p2<- ggplot(votu_metadata, aes(x = log10(phatyp_length))) +
     legend.position = "none",
   )
 
-
-library(dplyr)
-library(ggplot2)
-library(forcats)
-
-# Custom colors
-realm_colors <- c(
-  "Duplodnaviria"   = "#ff1493",
-  "Monodnaviria"    = "#9370db",
-  "Riboviria"       = "#00ced1",
-  "Varidnaviria"    = "#000080",
-  "Unclassified"    = "#00ff00"
-)
-
 # Extract realm counts
 votu_metadata <- as.data.frame(tax_table(PEARL))
 realm_counts <- votu_metadata %>%
-  count(GN_Realm, name = "Count") %>%
-  filter(!is.na(GN_Realm)) %>%
-  mutate(GN_Realm = fct_reorder(GN_Realm, Count))
+  dplyr::filter(!is.na(GN_Realm)) %>%
+  dplyr::group_by(GN_Realm) %>%
+  dplyr::summarise(Count = dplyr::n()) %>%
+  dplyr::ungroup() %>%
+  dplyr::mutate(GN_Realm = forcats::fct_reorder(GN_Realm, Count))
 
 # Plot
 p3 <- ggplot(realm_counts, aes(x = GN_Realm, y = Count, fill = GN_Realm)) +
@@ -312,17 +226,25 @@ library(dplyr)
 votu_metadata <- as.data.frame(tax_table(PEARL))
 
 # Ensure proper types
-votu_metadata$Length <- votu_metadata$CV_contig_length # adjust if different column name
+votu_metadata$Length <- votu_metadata$genome_length # adjust if different column name
 
 # Filter and compute mean length per realm
-votu_metadata %>%
-  filter(GN_Realm %in% c("Riboviria", "Monodnaviria","Varidnaviria","Unclassified","Duplodnaviria"), !is.na(Length)) %>%
-  group_by(GN_Realm) %>%
-  summarise(
-    mean_length = mean(Length),
-    median_length = median(Length),
-    count = n()
-  )
+votu_metadata <- votu_metadata %>%
+  dplyr::mutate(Length = as.numeric(genome_length))
+
+length_summary <- votu_metadata %>%
+  dplyr::filter(
+    GN_Realm %in% c("Riboviria", "Monodnaviria", "Varidnaviria",
+                    "Unclassified", "Duplodnaviria"),
+    !is.na(Length)
+  ) %>%
+  dplyr::group_by(GN_Realm) %>%
+  dplyr::summarise(
+    mean_length = mean(Length, na.rm = TRUE),
+    median_length = median(Length, na.rm = TRUE),
+    count = length(Length)
+  ) %>%
+  dplyr::ungroup()
 # A tibble: 5 × 4
 #GN_Realm      mean_length median_length count
 #<chr>               <dbl>         <dbl> <int>
@@ -333,3 +255,292 @@ votu_metadata %>%
 #5 Varidnaviria       17128.        16344      6
 
 ####################################################
+seq_stats %>%
+  filter(
+    SampleType == "Baby",
+    Months %in% c("M4", "M8", "M12", "M16", "M24"),
+    SeqCount > 0
+  ) %>%
+  mutate(
+    Months = factor(
+      Months,
+      levels = c("M4","M8", "M12", "M16", "M24")
+    )
+  ) %>%
+  ggplot(aes(x = SeqCount, colour = Months, fill = Months)) +
+  geom_boxplot(alpha = 0.15, linewidth = 1) +
+  theme_classic()
+
+library(phyloseq)
+library(dplyr)
+library(ggplot2)
+library(scales)
+
+# Check the exact taxonomy rank names
+rank_names(PEARL)
+
+
+################################################################################
+# 2. Aggregate detected vOTUs to viral family
+################################################################################
+
+PEARL_family <- tax_glom(
+  PEARL,
+  taxrank = "Family_Cluster_id",
+  NArm = TRUE
+)
+PEARL_family
+ntaxa(PEARL_family)
+
+PEARL_long <- psmelt(PEARL)
+colnames(PEARL_long)
+
+##############################################################################
+###Calculate Richness every month for baby samples
+##############################################################################
+family_richness <- PEARL_long %>%
+  filter(
+    Type == "Baby",
+    Abundance > 0
+  )%>%
+  distinct(Sample, Months, Pair, Family_Cluster_id) %>%
+  dplyr::count(
+    Sample,
+    Months,
+    Pair,
+    name = "FamilyRichness"
+  ) %>%
+  dplyr::rename(SampleID = Sample)
+
+#############################################################################
+#Add read counts
+############################################################################
+family_richness <- family_richness %>%
+  left_join(
+    seq_stats %>%
+      dplyr::select(SampleID, SeqCount,Delivery_mode),
+    by = "SampleID"
+  )
+
+head(family_richness)
+family_richness %>%
+  dplyr::count(Months)
+#############################################################################
+#Do correlation
+############################################################################
+correlation_result <- cor.test(
+  family_richness$FamilyRichness,
+  family_richness$SeqCount,
+  method = "spearman",
+  exact = FALSE
+)
+
+correlation_result
+ggplot(
+  family_richness,
+  aes(
+    x = SeqCount,
+    y = FamilyRichness,
+    colour = Months,
+    shape = Delivery_mode
+  )
+) +
+  geom_point(size = 3, alpha = 0.8) +
+  geom_smooth(
+    aes(group = 1),
+    method = "lm",
+    formula = y ~ log10(x),
+    se = TRUE,
+    colour = "black"
+  ) +
+  #scale_x_log10(labels = scales::comma) +
+  labs(
+    x = "Sequence read count",
+    y = "Number of viral families detected",
+    colour = "Time point"
+  ) +
+  theme_classic()
+
+
+
+###########################
+
+otu_matrix <- as(otu_table(PEARL), "matrix")
+
+# Count the number of non-zero vOTUs in every sample
+if (taxa_are_rows(PEARL)) {
+  
+  number_vOTUs <- colSums(otu_matrix > 0, na.rm = TRUE)
+  
+} else {
+  
+  number_vOTUs <- rowSums(otu_matrix > 0, na.rm = TRUE)
+}
+# Count detected vOTUs in each sample
+vOTU_counts <- data.frame(
+  SampleID = names(number_vOTUs),
+  Number_vOTUs = as.numeric(number_vOTUs)
+)
+
+# Add sequence counts
+vOTU_counts <- vOTU_counts %>%
+  left_join(
+    seq_stats %>%
+      dplyr::select(SampleID,SeqCount,SampleType,Delivery_mode),
+    by = "SampleID"
+  )
+
+
+sum(is.na(vOTU_counts$SeqCount))
+nrow(vOTU_counts)
+
+cor.test(
+  vOTU_counts$Number_vOTUs,
+  vOTU_counts$SeqCount,
+  method = "spearman",
+  exact = FALSE
+)
+ggplot(vOTU_counts, aes(x = SeqCount, y = Number_vOTUs,colour = SampleType)) +
+  geom_point(size = 2.5, alpha = 0.7) +
+  #scale_x_log10(labels = scales::comma) +
+  geom_smooth(
+    method = "lm",
+    formula = y ~ log10(x),
+    se = TRUE,
+    colour = "black"
+  ) +
+  labs(
+    x = "Sequence count",
+    y = "Number of detected vOTUs"
+  ) +
+  theme_classic()
+
+############################Supplementary Blank data Figures- Abundance threshold determination ######################
+cordata<- read.csv(file.choose(), header = TRUE)#raw vOTU abundance data needed that you will get after coverM to reproduce this
+correlation_coefficient <- cor(cordata$Blank_1.RPKM, cordata$Blank_2.RPKM)
+p <- ggplot(cordata, aes(x = Blank_1.RPKM, y = Blank_2.RPKM)) +
+  geom_point(color = "steelblue", size = 3, alpha = 0.7) + # Add points
+  geom_smooth(method = "lm", color = "darkred", se = TRUE) + # Add a linear regression line
+  labs(
+    title = "Correlation Plot",
+    x = "Blank 1 RPKM",
+    y = "Blank 2 RPKM"
+  ) +
+  #xlim(c(0, 10)) +  #  for x-axis limits
+  #ylim(c(0, 10)) +  #  for y-axis limits
+  
+  theme_minimal() + # Minimal theme for a clean look
+  theme(
+    plot.title = element_text(hjust = 0.5, size = 16, face = "bold"),
+    axis.title.x = element_text(size = 14),
+    axis.title.y = element_text(size = 14),
+    axis.text = element_text(size = 12)
+  ) +
+  geom_text_repel(
+    aes(label = ifelse(Blank_1.RPKM > 8| Blank_2.RPKM > 8, contig_id, "")),
+    hjust = 1.1, vjust = 1.1,
+    size = 3,
+    color = "black"
+  ) +
+  geom_text(
+    aes(x = Inf, y = Inf, label = paste("R =", format(correlation_coefficient, digits = 3))),
+    hjust = 1.1, vjust = 1.5,
+    size = 5,
+    color = "black"
+  )
+
+# Print the plot
+print(p)
+
+###
+#boxplot(cordata$Blank_1.RPKM, cordata$Blank_2.RPKM)
+
+library(ggplot2)
+library(tidyr)
+
+# Assuming cordata is your data frame
+# Create a new data frame that contains the data you want to plot
+plot_data <- data.frame(
+  Blank_1_RPKM = cordata$Blank_1.RPKM,
+  Blank_2_RPKM = cordata$Blank_2.RPKM
+)
+
+# Reshape the data to long format for ggplot
+plot_data_long <- pivot_longer(plot_data, cols = everything(), names_to = "Sample", values_to = "RPKM")
+
+# Create the boxplot using ggplot
+ggplot(plot_data_long, aes(x = Sample, y = RPKM)) +
+  geom_boxplot() +
+  #coord_cartesian(ylim = c(0, 1))+
+  scale_y_log10()+
+  theme_minimal() +
+  labs(title = "Boxplot of RPKM Values", x = "Sample", y = "RPKM Value")+
+  geom_hline(yintercept = 15)+
+  geom_text(aes(1.5,15,label = "threshold=15", vjust = -0.5))
+#############################################################Decontamination#####################
+vOTUabundance <- read.csv(file.choose(),sep=",",header=TRUE,stringsAsFactors = FALSE)#raw_coverM_blank_vOTUs.csv- use identifier to pair name## Original identifier → new Pair name to get it integrated with coldata using phyloseq.
+pair_map <- c(
+  "E002" = "A",
+  "E003" = "B",
+  "E006" = "C",
+  "E009" = "D",
+  "E010" = "E",
+  "E012" = "F",
+  "E013" = "G",
+  "E014" = "H",
+  "E015" = "I",
+  "E021" = "J",
+  "E026" = "K",
+  "E027" = "L",
+  "E028" = "M",
+  "E037" = "N",
+  "E039" = "O"
+)
+vOTUtaxonomy <- read.csv(file.choose(),sep="\t",header=TRUE,stringsAsFactors = FALSE)#medium and above_dereplicated_vOTUs_lisy.csv/S2-- this is extensive yaxa information added file
+colData <- read.csv(file.choose(),sep=",",header=TRUE,stringsAsFactors = FALSE)#S1_Supplementary table
+vOTUabundance <- as.data.frame(vOTUabundance[-1])
+#Transform vOTUabundance to 0 if <=15
+vOTUabundance <- cbind(vOTUabundance[1],as.data.frame(lapply(vOTUabundance[-1], function(x) suppressWarnings(as.numeric(x)))))
+head(vOTUabundance)
+vOTUabundance[-1] <-  apply(vOTUabundance[,-1], 2, function(x) ifelse(x <= 15, 0, x))
+nrow(vOTUabundance)
+vOTUtax <- as.data.frame(cbind(vOTUtaxonomy[1:3],vOTUtaxonomy[8],vOTUtaxonomy[18:25],vOTUtaxonomy[34:46]))
+head(vOTUtax)
+tax_mat <- vOTUtax
+samples_df <- colData
+
+# Takes first column and passes to rownames
+otu_mat <- otu_mat %>%
+  tibble::column_to_rownames("contig_id") 
+
+# Data formatting...
+tax_mat <- tax_mat %>% 
+  tibble::column_to_rownames("contig_id")
+
+samples_df <- colData %>% 
+  tibble::column_to_rownames("Sample")
+
+
+otu_mat <- as.data.frame(otu_mat)
+tax_mat <- as.matrix(tax_mat)
+
+# Producing the  phyloseq object
+OTU = otu_table(otu_mat, taxa_are_rows = TRUE)
+TAX = tax_table(tax_mat)
+samples = sample_data(samples_df)
+
+# Produce the phyloseq object!
+PEARL1 <- phyloseq(OTU, TAX, samples)
+PEARL <-prune_taxa(taxa_sums(PEARL1) > 0, PEARL1)
+tax_table_df <- as.data.frame(as.matrix(tax_table(PEARL)))  # Convert to data frame
+colnames(tax_table_df)
+tax_table(PEARL) <- tax_table(as.matrix(tax_table_df))  # Convert back to matrix
+
+# list of vOTUs to remove that has high RPKM- Top5, likely to be contam from the blank distribution results
+vOTUs_to_remove <- c("E015B_11591", "E002_42230", "E028B_05407", "E026_11323", "E027B_16480")
+
+# Remove these vOTUs from the PEARL dataset
+PEARL <- prune_taxa(!taxa_names(PEARL) %in% vOTUs_to_remove, PEARL)
+nrow(tax_table(PEARL))
+
+
