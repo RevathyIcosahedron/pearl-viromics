@@ -9,9 +9,9 @@ library(patchwork)
 library(readxl)
 ##################################
 
-colData <- read_excel("~/PEARL_Nature_Micro_Submission/Supplementary_tables.xlsx",, sheet = "S1-Metadata")
-tax_mat <- read_excel("~/PEARL_Nature_Micro_Submission/Supplementary_tables.xlsx",, sheet = "S2-Taxonomy")#Supplementary table 2S2-Taxonomy
-otu_mat <- read_excel("~/PEARL_Nature_Micro_Submission/Supplementary_tables.xlsx",, sheet = "S4-vOTU_Abundance")#Supplementary table 4
+colData <- read_excel("~/V1_Minor revised_Supplementary_tables_revised.xlsx",sheet = "S1-Metadata")
+tax_mat <- read_excel("~/V1_Minor revised_Supplementary_tables_revised.xlsx",sheet = "S2-Taxonomy")#Supplementary table 2S2-Taxonomy
+otu_mat <- read_excel("~/V1_Minor revised_Supplementary_tables_revised.xlsx",sheet = "S4-vOTU_Abundance")#Supplementary table 4
 # Takes first column and passes to rownames
 otu_mat <- otu_mat %>%
   tibble::column_to_rownames("genome_id") 
@@ -23,8 +23,8 @@ samples_df <- colData %>%
 otu_mat <- as.data.frame(otu_mat)
 tax_mat <- as.matrix(tax_mat)
 # Producing the  phyloseq object
-OTU = otu_table(otu_mat, taxa_are_rows = TRUE)
-TAX = tax_table(tax_mat)
+OTU = phyloseq::otu_table(as.matrix(otu_mat), taxa_are_rows = TRUE)
+TAX = tax_table(as.matrix(tax_mat))
 samples = sample_data(samples_df)
 
 PEARL1 <- phyloseq(OTU, TAX, samples)
@@ -325,6 +325,8 @@ family_richness <- family_richness %>%
 head(family_richness)
 family_richness %>%
   dplyr::count(Months)
+
+write.csv(family_richness,"seqcountvs_viral_family_counts.csv")
 #############################################################################
 #Do correlation
 ############################################################################

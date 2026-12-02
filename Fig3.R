@@ -2431,9 +2431,9 @@ early_months <- c("W3","M4")
 month_order  <- c("T1","T2","T3","B","W1","W3","M4","M8","M12","M16","M20","M24")
 
 # -----------------------------
-# HOST MAP read_excel("~/PEARL_Nature_Micro_Submission/Supplementary_tables.xlsx",, sheet = "S2-Taxonomy")
+# HOST MAP read_excel("~/V1_Minor revised_Supplementary_tables_revised.xlsx", sheet = "S2-Taxonomy")
 # -----------------------------
-recent_UHGV_ammended_taxonomy <- read_excel("~/PEARL_Nature_Micro_Submission/Supplementary_tables.xlsx",, sheet = "S2-Taxonomy")
+recent_UHGV_ammended_taxonomy <- read_excel("~/V1_Minor revised_Supplementary_tables_revised.xlsx", sheet = "S2-Taxonomy")
 
 host_map <- as.data.frame(recent_UHGV_ammended_taxonomy) %>%
   mutate(
@@ -3422,3 +3422,65 @@ ggsave(
   units = "in",
   dpi = 400
 )
+#####################Sorensons_check
+
+
+
+otu <- as(otu_table(PEARL), "matrix")
+ if (taxa_are_rows(PEARL)) otu <- t(otu)
+ # Align sample metadata with abundance matrix
+   meta <- as(sample_data(PEARL), "data.frame")
+ meta <- meta[rownames(otu), , drop = FALSE]
+ stopifnot(
+  +   identical(rownames(otu), rownames(meta)),
+  +   all(c("Pair", "Type", "Months") %in% colnames(meta)),
+  +   !anyNA(meta[, c("Pair", "Type", "Months")]),
+  +   all(rowSums(otu) > 0)
+  + )
+ meta$Pair   <- factor(meta$Pair)
+ meta$Type   <- factor(meta$Type)
+ meta$Months <- factor(meta$Months)
+ # Bray-Curtis: abundance-based
+   dist_bray_check <- vegdist(otu, method = "bray")
+ # Sorensen: presence/absence-based
+   dist_sorensen <- vegdist(otu, method = "bray", binary = TRUE)
+ # Matched overall model
+   set.seed(123)
+ bray_check <- adonis2(
+  +   dist_bray_check ~ Pair + Type + Months,
+  +   data = meta,
+  +   permutations = 999,
+  +   by = "terms"
+  + )
+ set.seed(123)
+ sorensen_check <- adonis2(
+  +   dist_sorensen ~ Pair + Type + Months,
+  +   data = meta,
+  +   permutations = 999,
+  +   by = "terms"
+  + )
+ cat("\nBRAY-CURTIS\n")
+
+BRAY-CURTIS
+ print(bray_check)
+ 
+ 
+ 
+  library(vegan)
+ library(permute)
+ perm <- how(nperm = 999, blocks = meta$Pair)
+ set.seed(123)
+ bray_blocked <- adonis2(
++   dist_bray_check ~ Pair + Type + Months,
++   data = meta,
++   permutations = perm,
++   by = "terms"
++ )
+ set.seed(123)
+ sorensen_blocked <- adonis2(
++   dist_sorensen ~ Pair + Type + Months,
++   data = meta,
++   permutations = perm,
++   by = "terms"
++ )
+ cat("\nBRAY-CURTIS — within-pair permutations\n")

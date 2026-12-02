@@ -38,7 +38,7 @@ library(stringr)
 
 bubble_months <- bubble_data %>% #Check Fig3.R
   filter(Abundance > 0) %>%                       # only true detections
-  group_by(Pair, OTU, Type) %>% 
+  group_by(Pair, contig_fix, Type) %>% 
   summarise_at(
     vars(Months),
     list(
@@ -53,20 +53,20 @@ pers_with_months <- pers_df_all %>% #Check Fig4.R
   # join for Baby months
   left_join(
     bubble_months %>% filter(Type == "Baby")  %>% 
-      select(Pair, OTU, BabyMonths = Months_present,
+      select(Pair, contig_fix, BabyMonths = Months_present,
              Baby_n    = n_months),
-    by = c("Pair", "OTU")
+    by = c("Pair", "contig_fix")
   ) %>% 
   # join for Mother months
   left_join(
     bubble_months %>% filter(Type == "Mother") %>% 
-      select(Pair, OTU, MotherMonths = Months_present,
+      select(Pair, contig_fix, MotherMonths = Months_present,
              Mother_n    = n_months),
-    by = c("Pair", "OTU")
+    by = c("Pair", "contig_fix")
   )
 
 # ──> `pers_with_months`
-#     Pair | OTU | … | BabyMonths | Baby_n | MotherMonths | Mother_n
+#     Pair | contig_fix| … | BabyMonths | Baby_n | MotherMonths | Mother_n
 #
 # For subclasses that are “unique-… in Baby”,   `MotherMonths` will be NA
 # For subclasses that are “unique-… in Mother”, `BabyMonths`   will be NA
@@ -76,15 +76,15 @@ pers_with_months <- pers_df_all %>% #Check Fig4.R
 #Testcase
 ########################
 pers_with_months %>% 
-  filter(OTU == "E002B_10558",
-         Pair == "E003") %>% 
-  select(Pair, OTU, Class, Subclass,
+  filter(contig_fix == "E002B_10558",
+         Pair == "B") %>% 
+  select(Pair, contig_fix, Class, Subclass,
          BabyMonths, MotherMonths)
 PB <- pers_with_months[pers_with_months$Subclass == "Persistent in Both",]
-unique(PB$OTU)#100 which is correct!
+unique(PB$contig_fix)#100 which is correct!
 #########################################################################################
 pers_long <- pers_with_months %>% 
-  mutate(contig_fix = str_replace_all(OTU, "\\.", "_")) %>%        # make name format match with the microdiversity contig as I have replaced.with _ while testing the name issue run for metapop
+  mutate(contig_fix = str_replace_all(contig_fix, "\\.", "_")) %>%        # make name format match with the microdiversity contig as I have replaced.with _ while testing the name issue run for metapop
   pivot_longer(                                    # wide → long
     cols   = c(BabyMonths, MotherMonths),
     names_to  = "HostType",
@@ -183,7 +183,7 @@ micro_all <- global_gene_microdiversity %>%
 ##  CATEGORY MAP from pers_long  (Pair + Host + contig)        ##
 #######################################################################
 pers_map_raw <- pers_long                       %>%     # already “long”
-  transform(contig_fix = fix_contig(OTU))       %>%
+  transform(contig_fix = fix_contig(contig_fix))       %>%
   select(Pair, contig_fix, Subclass)            %>%     # one label per vOTU
   distinct()
 
@@ -354,7 +354,7 @@ persistent_levels <- c(
 
 # --- 1) vOTU-level labels (one row per vOTU; no Pair)
 votu_labels <- pers_df_all %>%
-  mutate(contig_fix = gsub("\\.", "_", OTU)) %>%
+  mutate(contig_fix = gsub("\\.", "_", contig_fix)) %>%
   group_by(contig_fix,Pair) %>%
   dplyr::summarise(
     PersistenceClass = if (any(Subclass %in% persistent_levels)) "Persistent" else "Transient",
@@ -365,7 +365,7 @@ votu_labels <- pers_df_all %>%
 # For recent_UHGV_ammended_taxonomy' - Use the supplementary table provided
 
 votu_family <- recent_UHGV_ammended_taxonomy %>%
-  transmute(contig_fix = gsub("\\.", "_", genome_id), Family = Family_Cluster_id) %>%
+  transmute(contig_fix = gsub("\\.", "_", contig_fix), Family = Family_Cluster_id) %>%
   distinct(contig_fix, Family) %>%
   filter(!is.na(Family))
 
@@ -446,10 +446,10 @@ fam <- sig_fam %>%
   )
 
 # Remove Inf ORs (caused by 0 counts in one group)
-fam <- fam %>%
-  filter(is.finite(or), or > 0) %>%
-  filter(is.finite(or)) %>%
-  filter(!is.infinite(conf.low), !is.infinite(conf.high), conf.low > 0)
+#fam <- fam %>%
+#  filter(is.finite(or), or > 0) %>%
+#  filter(is.finite(or)) %>%
+# 3 filter(!is.infinite(conf.low), !is.infinite(conf.high), conf.low > 0)
 
 # Keep top N by FDR (always keep Microviridae & Anelloviridae)
 topN <- 50
@@ -501,6 +501,32 @@ family_sig_print <- fam %>%
 family_sig_print
 #write.csv(fam, "Fig5B_family_significant.csv", row.names = FALSE)
 
+###############All 2*2 counts################
+fig5B_counts <- fam_tests %>%
+  left_join(
+    fam_tests_ci %>%
+      select(Family, conf.low, conf.high),
+    by = "Family"
+  ) %>%
+  transmute(
+    Family,
+    Family_Persistent = a,
+    Family_Transient = b,
+    OtherFamilies_Persistent = c,
+    OtherFamilies_Transient = d,
+    OR = or,
+    CI_low = conf.low,
+    CI_high = conf.high,
+    p_value = p,
+    p_adj_BH = p_adj
+  )
+
+write.csv(
+  fig5B_counts,
+  "Fig5B_complete_2x2_counts.csv",
+  row.names = FALSE
+)
+
 ######################################################5C and 5D Maternal Sharing ASSOCIATION#############################
 ####################################################################
 ################################################################################################
@@ -515,7 +541,7 @@ library(dplyr)
 library(ggplot2)
 ## A.  unify contig spelling  (dots → underscores)
 fix_contig <- function(x) stringr::str_replace_all(x, "\\.", "_")
-pers_df_all$contig_fix <- fix_contig(pers_df_all$OTU) # --- Map vOTUs into two maternal buckets (per Pair): MotherPersistent vs MotherTransient
+pers_df_all$contig_fix <- fix_contig(pers_df_all$contig_fix) # --- Map vOTUs into two maternal buckets (per Pair): MotherPersistent vs MotherTransient
 maternal_map <- pers_df_all %>%
 mutate(
     MaternalPersistence = case_when(
@@ -864,10 +890,10 @@ pD_families <- ggplot(fam_plot_df,
     labels = c("Exact/within scale", "Capped or zero-cell"),
     name = "CI/OR status"
   )
-#write.csv(fam_plot_df,"5C.csv",row.names = FALSE) Supplementary table 7
-#write.csv(host_plot_df,"5D.csv") Supplementary table 7
+#write.csv(fam_plot_df,"5C.csv",row.names = FALSE) Supplementary table 8
+#write.csv(host_plot_df,"5D.csv") Supplementary table 8
 
-##########################################Supplementary table 6###############################
+##########################################Supplementary table 8###############################
 # =========================
 # Viral Family summary (Raw data_MaternalSharing_Whole_data)
 # =========================

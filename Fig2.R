@@ -1,30 +1,28 @@
 #Unclassified vOTUs, grouped with Duplodnaviria; Anelloviridae is in Monodnaviria hence grouped with Monodnaviria;Varidnaviria was just 6 vOTUs not included here; were further examined by grouping based on shared realm-level taxonomy and clustering by proteome similarity using VipTreeGen. 
-#A Newick tree was generated, and clades were defined by splitting the tree at branch lengths consistent with known viral family divergence (e.g., ~0.4–0.5). 
+#A Newick tree was generated, and clades were defined by splitting the tree at branch lengths consistent with known viral family divergence (e.g., ~0.04–0.05). 
 #These interim clades were used for downstream ecological analyses to avoid oversimplified “Unclassified” categories.
 
 Duplodna <- subset_taxa(PEARL, GN_Realm=="Duplodnaviria")#2443 69%
 write.csv(rownames(otu_table(Duplodna)),"Duplolist.txt",row.names = FALSE)
-write.csv(rownames(rownames(tax_table(subset_taxa(unclassified, !Family == "Anelloviridae"))),"337unclassified-Anellolist.txt",row.names = FALSE)
+write.csv(rownames(rownames(tax_table(subset_taxa(unclassified, !Family == "Anelloviridae"))),"337unclassified-Anellolist.txt",row.names = FALSE))
 #Group the above two
           
-Monodna <- subset_taxa(PEARL, GN_Realm=="Monodnaviria")#531 15.03%
+Monodna <- subset_taxa(PEARL, GN_Realm %in% c("Efunaviria", "Floreoviria", "Volvereviria")) #Floreoviria,Efunaviria,Volvereviria
 write.csv(rownames(otu_table(Monodna)),"Monolist.txt",row.names = FALSE)
-write.csv(rownames(rownames(tax_table(subset_taxa(unclassified, Family == "Anelloviridae"))),"110-Anellolist.txt",row.names = FALSE)
 #Group the above two
           
 Ribo <- subset_taxa(PEARL, GN_Realm=="Riboviria")#104 2.94%
 write.csv(rownames(otu_table(Ribo)),"Ribolist.txt",row.names = FALSE)
+
 #Do this separately
 
-#Now, get teh fasta file for each of this list.
+#Now, get the fasta file for each of this list.
 #COPIED THIS TO ~/Revathy/Revathy/3531_decontaminated_list IN VRHYME VM
 #Get the .fa file using seqfu for each category ;Example used seqfu to get this!! 
 # 2443 Duplo+337 Unclassified; 531 Mono + 110 "Anelloviridae" = 641 Monodna ; 104 Ribo
 #Run VIPTREE for each category after getting the fasta file for each category
 #ubuntu@revathyvrhyme:~/Revathy/Revathy/3531_decontaminated_list$ for file in *.txt; do seqfu list "$file" ~/pearl_vOTUs.fa > "${file%}.fa"; done
 #ViPTreeGen
-
-
 #!/bin/bash
 #SBATCH -p qib-medium# partition (queue)
 #SBATCH -c 12 #number of cores

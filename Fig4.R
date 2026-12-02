@@ -1,13 +1,25 @@
 ####FIGURE4########################################
 #bubble data from figure3.R
 #Defining persistence as below.
+library(viridis)
+library(phyloseq)
+fix_contig <- function(x) gsub("\\.", "_", x)
+otu_long <- psmelt(PEARL)
+if (!"contig_fix" %in% names(otu_long)) otu_long$contig_fix <- gsub("\\.", "_", as.character(otu_long$OTU))
+# Verify structure
+print(head(otu_long))
+
+bubble_data <- otu_long %>%
+  group_by(contig_fix, Months, GN_Realm, Pair, Type) %>%
+  summarise_at(vars(Abundance), list(~sum(., na.rm = TRUE))) %>%
+  ungroup()
 
 process_pair <- function(pair_id, bubble_data) {
   pair_data <- bubble_data %>% filter(Pair == pair_id)
   
   # Define vOTUs
-  baby_present <- pair_data %>% filter(Type == "Baby", Abundance > 0) %>% pull(OTU) %>% unique()
-  mother_present <- pair_data %>% filter(Type == "Mother", Abundance > 0) %>% pull(OTU) %>% unique()
+  baby_present <- pair_data %>% filter(Type == "Baby", Abundance > 0) %>% pull(contig_fix) %>% unique()
+  mother_present <- pair_data %>% filter(Type == "Mother", Abundance > 0) %>% pull(contig_fix) %>% unique()
   
   shared_votus <- intersect(baby_present, mother_present)
   baby_only <- setdiff(baby_present, mother_present)
@@ -30,7 +42,7 @@ process_pair <- function(pair_id, bubble_data) {
       pull(n)
     
     df_filtered %>%
-      group_by(OTU) %>%
+      group_by(contig_fix) %>%
       dplyr::summarise(n_timepoints = n_distinct(TimeGroup), .groups = "drop") %>%
       mutate(Persistent = n_timepoints >= ceiling(n_samples / 2)) # vOTU present atleast in 50% of time points collected
   }
@@ -41,12 +53,12 @@ process_pair <- function(pair_id, bubble_data) {
   # Skip this pair entirely if baby or mother persistence is NULL
   if (is.null(baby_pers) | is.null(mother_pers)) return(NULL)
   
-  pers_df <- full_join(baby_pers, mother_pers, by = "OTU", suffix = c("_Baby", "_Mother")) %>%
+  pers_df <- full_join(baby_pers, mother_pers, by = "contig_fix", suffix = c("_Baby", "_Mother")) %>%
     mutate(
       Class = case_when(
-        OTU %in% shared_votus ~ "Shared",
-        OTU %in% baby_only ~ "Unique to Baby",
-        OTU %in% mother_only ~ "Unique to Mother",
+        contig_fix %in% shared_votus ~ "Shared",
+        contig_fix %in% baby_only ~ "Unique to Baby",
+        contig_fix %in% mother_only ~ "Unique to Mother",
         TRUE ~ NA_character_
       ),
       Subclass = case_when(
@@ -110,7 +122,7 @@ interpretation_colors <- c(
 # 2. Preprocess input data
 df_base <- pers_df_all %>%
   filter(!is.na(Interpretation)) %>%
-  distinct(Pair, OTU, Interpretation) %>%
+  distinct(Pair, contig_fix, Interpretation) %>%
   mutate(
     Interpretation = factor(Interpretation, levels = interpretation_levels),
     pattern = ifelse(Interpretation %in% c("Persistent Unique to Baby", "Transient Unique to Baby"), "circle", "none")
@@ -199,9 +211,9 @@ test_df <- pers_df_all %>%
     Persistence = ifelse(grepl("Persistent", Interpretation), "Persistent", "Transient")
   ) %>%
   filter(!(Pair %in% c("I", "K") & Host == "Baby")) %>%  # Exclude samples from I and K 
-  distinct(Pair, OTU, Host, Persistence) %>%
+  distinct(Pair, contig_fix, Host, Persistence) %>%
   group_by(Pair, Host, Persistence) %>%
-  summarise_at(vars(OTU), funs(vOTU_count = n())) %>%
+  summarise_at(vars(contig_fix), funs(vOTU_count = n())) %>%
   ungroup()
 
 library(ggplot2)
@@ -252,19 +264,20 @@ strongly_shared_df <- pers_df_all %>%
   filter(Subclass%in% c("Persistent in Both"))
 ##filter(Subclass %in% c("Persistent in Baby, detected in Mother", "Shared but not Persistent in Either","Persistent in Mother, detected in Baby"))#Other shared vOTUs
 unique(pers_df_all$Subclass)
+recent_UHGV_ammended_taxonomy <- read_excel("~/V1_Minor revised_Supplementary_tables_revised.xlsx", sheet = "S2-Taxonomy")#Supplementary table 2S2-Taxonomy
 recent_UHGV_ammended_taxonomy$genome_id <- fix_contig(recent_UHGV_ammended_taxonomy$genome_id)
 tax_data <- as.data.frame(recent_UHGV_ammended_taxonomy) %>% mutate(
   Final_Host_Genus  = coalesce(Final_Host_Genus, ICTV_Broad_Host_Domain)
   #Host_Phylum_final = coalesce(Host_Phylum,ICTV_Broad_Host_Domain)
 )
-
+recent_UHGV_ammended_taxonomy$Final_Host_Genus
 # ============================
 bubble_data_extended <- bubble_data %>%
   filter(Abundance > 0) %>%
-  mutate(contig_fix = fix_contig(OTU)) %>%                          
+  mutate(contig_fix = fix_contig(contig_fix)) %>%                          
   left_join(tax_data[, c("contig_fix", "Family_Cluster_id", "Final_Host_Genus")],
             by = c("contig_fix" = "contig_fix")) %>%                          
-  select(Pair, OTU, Months, Type, Abundance, Family_Cluster_id, Final_Host_Genus,contig_fix) %>%
+  select(Pair, Months, Type, Abundance, Family_Cluster_id, Final_Host_Genus,contig_fix) %>%
   distinct()
 
 # Combine strongly shared vOTUs with abundance and taxonomy
@@ -274,7 +287,7 @@ persistent_vOTUs_host <- strongly_shared_df %>%
     bubble_data_extended %>%
       select(Pair, contig_fix, Months, Type, Abundance, Family_Cluster_id, Final_Host_Genus) %>%
       distinct(),
-    by = c("Pair", "OTU"="contig_fix")                         
+    by = c("Pair", "contig_fix"="contig_fix")                         
   ) %>%
   filter(!is.na(Abundance), !is.na(Type))
 
@@ -322,10 +335,10 @@ pair_dot_data$Type <- factor(
 
 # Colors for pairs
 pair_colors <- c(
-  "02" = "red", "03" = "#377EB8", "06" = "#4DAF4A", "09" = "#984EA3", 
-  "10" = "#FF7F00", "12" = "#FFFF33", "13" = "darkblue", "14" = "black", 
-  "15" = "#F781BF", "21" = "blue", "26" = "red4", "27" = "green", 
-  "28" = "magenta", "37" = "cyan", "39" = "steelblue4"
+  "A" = "red", "B" = "#377EB8", "C" = "#4DAF4A", "D" = "#984EA3", 
+  "E" = "#FF7F00", "F" = "#FFFF33", "G" = "darkblue", "H" = "black", 
+  "I" = "#F781BF", "J" = "blue", "K" = "red4", "L" = "green", 
+  "M" = "magenta", "N" = "cyan", "O" = "steelblue4"
 )
 
 # Final plot (unchanged)
@@ -370,7 +383,7 @@ ggsave("Stronglyshared_vOTUs_BubblePlot_A4_newtax_data.pdf", final_bubble_plot,
        width = a4_width, height = bubble_height, dpi = 600, units = "in", limitsize = FALSE)
 print(paste("Saved PDF with A4 width and reduced height:", bubble_height, "inches"))
 
-#############################What is the actual numbers of sharing -supplementary table 5#############################################################################
+#############################What is the actual numbers of sharing -supplementary table 6#############################################################################
 
 library(dplyr)
 library(tidyr)
@@ -435,26 +448,244 @@ pair_sharing_summary
 
 write.csv(pair_sharing_summary, "Pair_Sharing_Summary.csv", row.names = FALSE)
 
-#########################Helper functions for Fig 5 next####################
+#############################Category Subclass; vOTU in each subclass selected vs not selected and the number of genes and SNVs- supplementary table 7#############################################################################
+library(dplyr)
+library(tidyr)
 
+# 1. Original Figure 5A selection status
+votu_status <- micro_all_cat %>%
+  group_by(Subclass, Pair, contig_fix) %>%
+  summarise(
+    Selected = any(pos_select, na.rm = TRUE),
+    .groups = "drop"
+  )
+
+# 2. One record per gene per sample
+dat <- micro_all_cat %>%
+  distinct(
+    Subclass, Pair, contig_fix, source, contig_gene,
+    .keep_all = TRUE
+  ) %>%
+  mutate(
+    Positive_signal = !is.na(pNpS_ratio) & pNpS_ratio > 1
+  ) %>%
+  left_join(
+    votu_status,
+    by = c("Subclass", "Pair", "contig_fix")
+  )
+
+# 3. Count genes once per pair-vOTU
+gene_counts <- dat %>%
+  group_by(Subclass, Pair, contig_fix, Selected, contig_gene) %>%
+  summarise(
+    Positive_gene = any(Positive_signal),
+    .groups = "drop"
+  ) %>%
+  group_by(Subclass, Selected) %>%
+  summarise(
+    Total_genes = n(),
+    Positive_genes = sum(Positive_gene),
+    Non_positive_genes = sum(!Positive_gene),
+    .groups = "drop"
+  )
+
+# 4. Gene-sample and SNP observations
+observation_counts <- dat %>%
+  group_by(Subclass, Selected) %>%
+  summarise(
+    Gene_sample_observations = n(),
+    Total_SNP_observations = sum(num_snps, na.rm = TRUE),
+    SNPs_positive_signal = sum(
+      num_snps[Positive_signal], na.rm = TRUE
+    ),
+    SNPs_no_positive_signal = sum(
+      num_snps[!Positive_signal], na.rm = TRUE
+    ),
+    .groups = "drop"
+  )
+
+# 5. Number of pair-vOTUs
+votu_counts <- votu_status %>%
+  count(Subclass, Selected, name = "Pair_vOTUs")
+
+# 6. Combine everything
+table_long <- votu_counts %>%
+  left_join(gene_counts, by = c("Subclass", "Selected")) %>%
+  left_join(observation_counts, by = c("Subclass", "Selected")) %>%
+  mutate(
+    Status = if_else(Selected, "Selected", "Not_selected")
+  )
+
+# 7. Convert to eight rows
+table_wide <- table_long %>%
+  select(-Selected) %>%
+  pivot_wider(
+    names_from = Status,
+    values_from = -Subclass,
+    names_glue = "{.value}_{Status}"
+  )
+
+# 8. Display selected / not selected in each cell
+final_8row_table <- table_wide %>%
+  transmute(
+    Persistence_category = Subclass,
+    
+    Pair_vOTUs = paste(
+      Pair_vOTUs_Selected,
+      Pair_vOTUs_Not_selected, sep = " / "
+    ),
+    
+    Total_genes = paste(
+      Total_genes_Selected,
+      Total_genes_Not_selected, sep = " / "
+    ),
+    
+    Positive_genes = paste(
+      Positive_genes_Selected,
+      Positive_genes_Not_selected, sep = " / "
+    ),
+    
+    Non_positive_genes = paste(
+      Non_positive_genes_Selected,
+      Non_positive_genes_Not_selected, sep = " / "
+    ),
+    
+    Gene_sample_observations = paste(
+      Gene_sample_observations_Selected,
+      Gene_sample_observations_Not_selected, sep = " / "
+    ),
+    
+    Total_SNP_observations = paste(
+      Total_SNP_observations_Selected,
+      Total_SNP_observations_Not_selected, sep = " / "
+    ),
+    
+    SNPs_positive_signal = paste(
+      SNPs_positive_signal_Selected,
+      SNPs_positive_signal_Not_selected, sep = " / "
+    ),
+    
+    SNPs_no_positive_signal = paste(
+      SNPs_no_positive_signal_Selected,
+      SNPs_no_positive_signal_Not_selected, sep = " / "
+    )
+  )
+
+print(final_8row_table, n = Inf, width = Inf)
+
+# 9. Final supplementary table
+# Separate rows for selected and non-selected pair-vOTUs
+
+
+final_supp_table <- table_long %>%
+  arrange(Subclass, desc(Selected)) %>%
+  transmute(
+    Persistence_category = Subclass,
+    Selection_status = if_else(Selected, "Selected", "Non-selected"),
+    Pair_vOTUs,
+    Total_genes,
+    Positive_genes,
+    Non_positive_genes,
+    Total_SNP_observations,
+    SNPs_positive_signal,
+    SNPs_no_positive_signal
+  )
+
+# Display all categories
+print(final_supp_table, n = Inf, width = Inf)
+
+na_gene_summary <- dat %>%
+  group_by(Subclass, Pair, contig_fix, Selected, contig_gene) %>%
+  summarise(
+    All_NA = all(is.na(pNpS_ratio)),
+    .groups = "drop"
+  ) %>%
+  group_by(Subclass, Selected) %>%
+  summarise(
+    Genes_only_NA = sum(All_NA),
+    .groups = "drop"
+  )
+
+print(na_gene_summary, n = Inf)
+
+# 10. Final supplementary table with explicit NA gene counts
+
+final_supp_table <- table_long %>%
+  mutate(
+    Selection_status = if_else(Selected, "Selected", "Non-selected")
+  ) %>%
+  left_join(
+    na_gene_summary %>%
+      mutate(
+        Selection_status = if_else(Selected, "Selected", "Non-selected")
+      ) %>%
+      select(Subclass, Selection_status, Genes_only_NA),
+    by = c("Subclass", "Selection_status")
+  ) %>%
+  transmute(
+    Persistence_category = Subclass,
+    Selection_status,
+    Pair_vOTUs,
+    Total_genes,
+    Positive_genes,
+    Non_positive_genes,
+    Genes_only_NA,
+    Evaluable_non_positive_genes = Non_positive_genes - Genes_only_NA,
+    Total_SNP_observations,
+    SNPs_positive_signal,
+    SNPs_no_positive_signal
+  ) %>%
+  arrange(Persistence_category, desc(Selection_status == "Selected"))
+
+# Check that the gene counts add up
+stopifnot(
+  all(
+    final_supp_table$Positive_genes +
+      final_supp_table$Evaluable_non_positive_genes +
+      final_supp_table$Genes_only_NA ==
+      final_supp_table$Total_genes
+  )
+)
+
+print(final_supp_table, n = Inf, width = Inf)
+
+# Export updated supplementary table
+write.csv(
+  final_supp_table,
+  "Supplementary7_Microdiversity_Selection_Summary.csv",
+  row.names = FALSE
+)
+
+
+
+
+#########################Helper functions for Fig 5 next####################
+bubble_months <- bubble_data %>%
+  filter(Abundance > 0) %>%
+  group_by(Pair, contig_fix, Type) %>%
+  summarise(
+    Months_present = paste(sort(unique(Months)), collapse = ";"),
+    n_months = n_distinct(Months),
+    .groups = "drop"
+  )
 pers_with_months <- pers_df_all %>% 
   # join for Baby months
   left_join(
     bubble_months %>% filter(Type == "Baby")  %>% 
-      select(Pair, OTU, BabyMonths = Months_present,
+      select(Pair, contig_fix, BabyMonths = Months_present,
              Baby_n    = n_months),
     by = c("Pair", "OTU")
   ) %>% 
   # join for Mother months
   left_join(
     bubble_months %>% filter(Type == "Mother") %>% 
-      select(Pair, OTU, MotherMonths = Months_present,
+      select(Pair, contig_fix, MotherMonths = Months_present,
              Mother_n    = n_months),
-    by = c("Pair", "OTU")
+    by = c("Pair", "contig_fix")
   )
 
 # ──> `pers_with_months`
-#     Pair | OTU | … | BabyMonths | Baby_n | MotherMonths | Mother_n
+#     Pair | contig_fix | … | BabyMonths | Baby_n | MotherMonths | Mother_n
 #
 # For subclasses that are “unique-… in Baby”,   `MotherMonths` will be NA
 # For subclasses that are “unique-… in Mother”, `BabyMonths`   will be NA
@@ -464,15 +695,15 @@ pers_with_months <- pers_df_all %>%
 #Testcase
 ########################
 pers_with_months %>% 
-  filter(OTU == "E002B_10558",
+  filter(contig_fix == "E002B_10558",
          Pair == "B") %>% 
-  select(Pair, OTU, Class, Subclass,
+  select(Pair, contig_fix, Class, Subclass,
          BabyMonths, MotherMonths)
 PB <- pers_with_months[pers_with_months$Subclass == "Persistent in Both",]
-unique(PB$OTU)#100 which is correct!
+unique(PB$contig_fix)#100 which is correct!
 #########################################################################################
 pers_long <- pers_with_months %>% 
-  mutate(contig_fix = str_replace_all(OTU, "\\.", "_")) %>%        # make name format match with the microdiversity contig as I have replaced.with _ while testing the name issue run for metapop
+  mutate(contig_fix = str_replace_all(contig_fix, "\\.", "_")) %>%        # make name format match with the microdiversity contig as I have replaced.with _ while testing the name issue run for metapop
   pivot_longer(                                    # wide → long
     cols   = c(BabyMonths, MotherMonths),
     names_to  = "HostType",
