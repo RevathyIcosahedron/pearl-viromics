@@ -36,9 +36,9 @@ The complete scripts cannot be run unchanged using only the files in this reposi
 | File | Needed by | Where to get it |
 |------|-----------|-----------------|
 | `V1_Minor revised_Supplementary_tables_revised.xlsx` (sheets `S1-Metadata`, `S2-Taxonomy`, `S4-vOTU_Abundance`) | Fig1.R, Fig3.R, Fig4.R, Fig5.R | Supplementary material of the manuscript. Scripts expect it at `~/PEARL_Nature_Micro_Submission/V1_Minor revised_Supplementary_tables_revised.xlsx`. |
-| `seqfu_stats.csv` | Fig1.R | Locally prepared sequencing-statistics/metadata input, not supplied here. The script expects fields including `SampleID`, `Month` / `Months`, `PairID`, `SampleType`, `SeqCount`, `Feeding_Label`, `Delivery_mode`. |
-| `all_bracken_long_unified.tsv` | Fig3.R (Supplementary Fig 5 only) | Bracken-derived long-format table, not deposited here. Expected columns include `TaxName`, `New_est_reads` and sample identifiers. |
-| ViPTreeGen Newick trees | Fig2.R | Not deposited. Exact tree-based cluster regeneration requires the corresponding trees and clustering inputs; the assigned classifications can be inspected in the supplementary taxonomy table. |
+| `seqfu_stats.csv` | Fig1.R | Locally prepared sequencing-statistics/metadata input. The script expects fields including `SampleID`, `Month` / `Months`, `PairID`, `SampleType`, `SeqCount`, `Feeding_Label`, `Delivery_mode`. |
+| `all_bracken_long_unified.tsv` | Fig3.R (Supplementary Fig 5 only) | Bracken-derived long-format table. Expected columns include `TaxName`, `New_est_reads` and sample identifiers. |
+| `duplo_unclassified.newick`|ViPTreeGen Newick trees | Fig2.R | Exact tree-based cluster regeneration requires the corresponding trees and clustering inputs; the assigned classifications can be inspected in the supplementary taxonomy table. |
 
 ---
 
